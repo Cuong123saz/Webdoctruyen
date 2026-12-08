@@ -1,0 +1,31 @@
+import { Type, type Static } from '@sinclair/typebox';
+import { Value } from '@sinclair/typebox/value';
+
+const EnvSchema = Type.Object({
+  NODE_ENV: Type.Union([Type.Literal('development'), Type.Literal('test'), Type.Literal('production')], {
+    default: 'development',
+  }),
+  DATABASE_URL: Type.String({ minLength: 1 }),
+  REDIS_URL: Type.String({ minLength: 1 }),
+  API_PORT: Type.Integer({ default: 4000 }),
+  API_HOST: Type.String({ default: '0.0.0.0' }),
+  COOKIE_SECRET: Type.String({ minLength: 32 }),
+  WEB_ORIGIN: Type.String({ default: 'http://localhost:3000' }),
+  UNLOCK_TTL_HOURS: Type.Integer({ minimum: 1, default: 24 }),
+  UNLOCK_MIN_AD_SECONDS: Type.Integer({ minimum: 0, default: 5 }),
+  UNLOCK_MAX_PER_HOUR: Type.Integer({ minimum: 1, default: 30 }),
+  LOG_LEVEL: Type.String({ default: 'info' }),
+});
+
+export type Env = Static<typeof EnvSchema>;
+
+/** Đọc và kiểm tra biến môi trường. Sai hoặc thiếu thì dừng ngay, không chạy tiếp. */
+export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  const raw = Value.Convert(EnvSchema, Value.Default(EnvSchema, { ...source }));
+  const cleaned = Value.Clean(EnvSchema, raw);
+  if (!Value.Check(EnvSchema, cleaned)) {
+    const errors = [...Value.Errors(EnvSchema, cleaned)].map((e) => `${e.path}: ${e.message}`);
+    throw new Error(`Biến môi trường không hợp lệ:\n${errors.join('\n')}`);
+  }
+  return cleaned;
+}

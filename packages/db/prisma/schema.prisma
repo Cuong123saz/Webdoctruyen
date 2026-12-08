@@ -1,0 +1,188 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  EDITOR
+  AUTHOR
+  READER
+}
+
+enum StoryStatus {
+  ONGOING
+  COMPLETED
+  PAUSED
+}
+
+enum PublishState {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+  HIDDEN
+}
+
+enum AdDevice {
+  ALL
+  MOBILE
+  DESKTOP
+}
+
+enum AdFormat {
+  BANNER
+  NATIVE
+  REWARDED
+}
+
+/// AUTO = khóa theo Story.freeChapterCount
+enum LockMode {
+  AUTO
+  FREE
+  LOCKED
+}
+
+model User {
+  id           String           @id @default(cuid())
+  email        String           @unique
+  passwordHash String
+  displayName  String
+  role         Role             @default(READER)
+  createdAt    DateTime         @default(now())
+  stories      Story[]          @relation("StoryOwner")
+  bookmarks    Bookmark[]
+  history      ReadingHistory[]
+  unlocks      ChapterUnlock[]
+}
+
+model Author {
+  id      String  @id @default(cuid())
+  name    String
+  slug    String  @unique
+  stories Story[]
+}
+
+model Genre {
+  id      String       @id @default(cuid())
+  name    String       @unique
+  slug    String       @unique
+  stories StoryGenre[]
+}
+
+model Story {
+  id               String       @id @default(cuid())
+  title            String
+  slug             String       @unique
+  description      String
+  coverUrl         String?
+  status           StoryStatus  @default(ONGOING)
+  publishState     PublishState @default(DRAFT)
+  freeChapterCount Int          @default(20)
+  seoTitle         String?
+  seoDescription   String?
+  viewCount        BigInt       @default(0)
+  chapterCount     Int          @default(0)
+  lastChapterAt    DateTime?
+  authorId         String
+  author           Author       @relation(fields: [authorId], references: [id])
+  ownerId          String?
+  owner            User?        @relation("StoryOwner", fields: [ownerId], references: [id])
+  genres           StoryGenre[]
+  chapters         Chapter[]
+  bookmarks        Bookmark[]
+  history          ReadingHistory[]
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@index([publishState, lastChapterAt(sort: Desc)])
+  @@index([publishState, viewCount(sort: Desc)])
+}
+
+model StoryGenre {
+  storyId String
+  genreId String
+  story   Story  @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  genre   Genre  @relation(fields: [genreId], references: [id], onDelete: Cascade)
+
+  @@id([storyId, genreId])
+  @@index([genreId])
+}
+
+model Chapter {
+  id           String          @id @default(cuid())
+  storyId      String
+  story        Story           @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  number       Int
+  title        String
+  /// Nguồn: văn bản thuần, mỗi đoạn cách nhau một dòng trống. TipTap JSON thay thế ở giai đoạn sau.
+  contentText  String
+  /// HTML đã sanitize, sinh từ contentText ở server
+  contentHtml  String
+  contentHash  String
+  wordCount    Int
+  lockMode     LockMode        @default(AUTO)
+  publishState PublishState    @default(DRAFT)
+  publishAt    DateTime?
+  viewCount    BigInt          @default(0)
+  unlocks      ChapterUnlock[]
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@unique([storyId, number])
+  @@index([storyId, publishState, number])
+  @@index([publishState, publishAt])
+}
+
+model ChapterUnlock {
+  id        String   @id @default(cuid())
+  chapterId String
+  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  anonId    String?
+  provider  String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([chapterId, userId, expiresAt])
+  @@index([chapterId, anonId, expiresAt])
+}
+
+model Bookmark {
+  userId    String
+  storyId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, storyId])
+}
+
+model ReadingHistory {
+  userId        String
+  storyId       String
+  chapterNumber Int
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story         Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, storyId])
+  @@index([userId, updatedAt(sort: Desc)])
+}
+
+model AdSlot {
+  id        String   @id @default(cuid())
+  /// vd: reader.top, reader.mid, reader.bottom, reader.side, reader.unlock
+  key       String   @unique
+  name      String
+  format    AdFormat @default(BANNER)
+  enabled   Boolean  @default(false)
+  device    AdDevice @default(ALL)
+  /// Cấu hình tùy provider: kích thước, ad unit path, nội dung banner demo...
+  config    Json     @default("{}")
+  updatedAt DateTime @updatedAt
+}
