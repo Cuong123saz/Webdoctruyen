@@ -1,0 +1,57 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Be Vietnam Pro', ui-sans-serif, system-ui, sans-serif;
+  --font-serif: 'Literata', 'Noto Serif', Georgia, serif;
+  --color-brand-50: #fff7ed;
+  --color-brand-100: #ffedd5;
+  --color-brand-500: #ea580c;
+  --color-brand-600: #c2410c;
+  --color-brand-700: #9a3412;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  @apply bg-stone-50 text-stone-900 antialiased;
+}
+
+/* Chủ đề trang đọc: đổi bằng data-theme, không re-render nội dung */
+.reader[data-theme='light'] {
+  --reader-bg: #ffffff;
+  --reader-fg: #1f2328;
+  --reader-muted: #6b7280;
+  --reader-border: #e7e5e4;
+  --reader-card: #fafaf9;
+}
+.reader[data-theme='sepia'] {
+  --reader-bg: #f6efdf;
+  --reader-fg: #3f3122;
+  --reader-muted: #7c6a55;
+  --reader-border: #e4d8bd;
+  --reader-card: #efe5cf;
+}
+.reader[data-theme='dark'] {
+  --reader-bg: #16181d;
+  --reader-fg: #d4d4d8;
+  --reader-muted: #8b8d94;
+  --reader-border: #2a2d35;
+  --reader-card: #1e2128;
+}
+.reader {
+  background: var(--reader-bg);
+  color: var(--reader-fg);
+  transition: background-color 0.2s, color 0.2s;
+}
+.reader-content p {
+  margin: 0 0 1.1em;
+  text-align: justify;
+  hyphens: auto;
+}
+
+/* Quảng cáo dịu lại ở nền tối để không chói mắt người đọc */
+.reader[data-theme='dark'] [data-ad-slot] > a {
+  filter: brightness(0.7) saturate(0.8);
+}

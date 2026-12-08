@@ -150,10 +150,12 @@ function buildChapterText(seed: StorySeed, n: number, rnd: () => number): string
   const count = 10 + Math.floor(rnd() * 5);
   const paragraphs: string[] = [];
   for (let i = 0; i < count; i++) {
+    // Lấy câu không lặp trong cùng một đoạn.
+    const pool = [...seed.sentences];
     const sentences: string[] = [];
     const len = 2 + Math.floor(rnd() * 3);
-    for (let j = 0; j < len; j++) {
-      sentences.push(seed.sentences[Math.floor(rnd() * seed.sentences.length)] ?? '');
+    for (let j = 0; j < len && pool.length > 0; j++) {
+      sentences.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0] ?? '');
     }
     paragraphs.push(sentences.join(' '));
   }

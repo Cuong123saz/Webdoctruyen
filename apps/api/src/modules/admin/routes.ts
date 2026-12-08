@@ -58,6 +58,12 @@ export const adminRoutes: FastifyPluginAsyncTypebox = async (app) => {
     async (request, reply) => reply.status(201).send(await service.createStory(request.body)),
   );
 
+  app.get(
+    '/stories/:id',
+    { schema: { tags: ['admin'], params: Id, response: { 200: AdminStory, ...errors } } },
+    (request) => service.getStory(request.params.id),
+  );
+
   app.patch(
     '/stories/:id',
     { schema: { tags: ['admin'], params: Id, body: UpdateStoryBody, response: { 200: AdminStory, ...errors } } },

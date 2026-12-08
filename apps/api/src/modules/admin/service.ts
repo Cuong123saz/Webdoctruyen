@@ -122,6 +122,12 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
       return rows.map(toAdminStory);
     },
 
+    async getStory(id: string): Promise<AdminStory> {
+      const row = await prisma.story.findUnique({ where: { id }, select: storySelect });
+      if (!row) throw notFound('Truyện');
+      return toAdminStory(row);
+    },
+
     async createStory(body: CreateStoryBody): Promise<AdminStory> {
       const slug = slugify(body.title);
       if (!slug) throw new AppError(400, 'INVALID_TITLE', 'Tên truyện không tạo được đường dẫn hợp lệ');
@@ -174,7 +180,7 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
     async getChapter(id: string): Promise<AdminChapterDetail> {
       const c = await prisma.chapter.findUnique({
         where: { id },
-        select: { ...chapterSelect, contentText: true, story: { select: { freeChapterCount: true } } },
+        select: { ...chapterSelect, storyId: true, contentText: true, story: { select: { freeChapterCount: true } } },
       });
       if (!c) throw notFound('Chương');
       const { story, ...rest } = c;

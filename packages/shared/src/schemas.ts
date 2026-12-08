@@ -188,7 +188,7 @@ export const AdminChapter = Type.Object({
 });
 export type AdminChapter = Static<typeof AdminChapter>;
 
-export const AdminChapterDetail = Type.Composite([AdminChapter, Type.Object({ contentText: Type.String() })]);
+export const AdminChapterDetail = Type.Composite([AdminChapter, Type.Object({ storyId: Type.String(), contentText: Type.String() })]);
 export type AdminChapterDetail = Static<typeof AdminChapterDetail>;
 
 export const UpsertChapterBody = Type.Object({
