@@ -1,6 +1,7 @@
 import { isChapterLockedByRule, type ChapterView, type StoryToc, type TrackViewResult } from '@doc-truyen/shared';
 import { splitParagraphs, type PrismaClient } from '@doc-truyen/db';
 import type { Redis } from 'ioredis';
+import { canonicalStorySlug, publicStoryWhere } from '../../lib/public-story.ts';
 import { notFound } from '../../lib/errors.ts';
 import type { Viewer } from '../../plugins/viewer.ts';
 
@@ -12,6 +13,7 @@ interface CachedChapter {
   storyId: string;
   storySlug: string;
   storyTitle: string;
+  storyAudioUrl: string | null;
   freeChapterCount: number;
   totalChapters: number;
   chapterId: string;
@@ -37,10 +39,15 @@ export function createChaptersService(prisma: PrismaClient, redis: Redis) {
     if (cached) return JSON.parse(cached) as CachedChapter;
 
     const story = await prisma.story.findFirst({
-      where: { slug: storySlug, publishState: 'PUBLISHED' },
-      select: { id: true, slug: true, title: true, freeChapterCount: true },
+      where: { slug: storySlug, ...publicStoryWhere() },
+      select: { id: true, slug: true, title: true, freeChapterCount: true, youtubeAudioUrl: true },
     });
-    if (!story) throw notFound('Truyện');
+    if (!story) {
+      // Slug phụ: đọc theo slug chính (cache cũng theo slug chính). Web đã redirect nên nhánh này hiếm.
+      const canonical = await canonicalStorySlug(prisma, storySlug);
+      if (canonical !== storySlug) return loadChapter(canonical, number);
+      throw notFound('Truyện');
+    }
 
     const published = { storyId: story.id, publishState: 'PUBLISHED' as const };
     const [chapter, prev, next, total] = await Promise.all([
@@ -58,6 +65,7 @@ export function createChaptersService(prisma: PrismaClient, redis: Redis) {
       storyId: story.id,
       storySlug: story.slug,
       storyTitle: story.title,
+      storyAudioUrl: story.youtubeAudioUrl,
       freeChapterCount: story.freeChapterCount,
       totalChapters: total,
       chapterId: chapter.id,
@@ -91,6 +99,7 @@ export function createChaptersService(prisma: PrismaClient, redis: Redis) {
     return {
       storySlug: c.storySlug,
       storyTitle: c.storyTitle,
+      storyAudioUrl: c.storyAudioUrl ?? null,
       number: c.number,
       title: c.title,
       wordCount: c.wordCount,
@@ -123,7 +132,7 @@ export function createChaptersService(prisma: PrismaClient, redis: Redis) {
     /** Mục lục: số, tiêu đề, trạng thái khóa của mọi chương đã đăng. */
     async toc(storySlug: string): Promise<StoryToc> {
       const story = await prisma.story.findFirst({
-        where: { slug: storySlug, publishState: 'PUBLISHED' },
+        where: { slug: await canonicalStorySlug(prisma, storySlug), ...publicStoryWhere() },
         select: {
           slug: true,
           title: true,

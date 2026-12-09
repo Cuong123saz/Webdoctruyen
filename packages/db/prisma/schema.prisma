@@ -107,6 +107,13 @@ model Story {
   freeChapterCount Int          @default(20)
   seoTitle         String?
   seoDescription   String?
+  /// Bỏ trang giới thiệu, đưa độc giả thẳng vào chương 1
+  skipIntro        Boolean      @default(false)
+  /// Link YouTube của bản audio (chỉ lưu URL đã validate, web tự dựng embed)
+  youtubeAudioUrl  String?
+  /// Ngày xuất bản. PUBLISHED + ngày trong tương lai = hẹn giờ, chưa hiện ra ngoài
+  publishedAt      DateTime?
+  aliases          StorySlugAlias[]
   /// URL gốc khi truyện được clone từ web khác; unique để không clone trùng
   sourceUrl        String?      @unique
   viewCount        BigInt       @default(0)
@@ -210,4 +217,14 @@ model AdSlot {
   /// Cấu hình tùy provider: kích thước, ad unit path, nội dung banner demo...
   config    Json     @default("{}")
   updatedAt DateTime @updatedAt
+}
+
+/// Đường dẫn phụ cùng mở một truyện (slug cũ sau khi đổi, slug quảng bá). Web trả 301 về slug chính.
+model StorySlugAlias {
+  slug      String   @id
+  storyId   String
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([storyId])
 }

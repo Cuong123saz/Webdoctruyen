@@ -18,6 +18,10 @@ export const LockMode = Type.Union([Type.Literal('AUTO'), Type.Literal('FREE'), 
 export const AdDevice = Type.Union([Type.Literal('ALL'), Type.Literal('MOBILE'), Type.Literal('DESKTOP')]);
 export const AdFormat = Type.Union([Type.Literal('BANNER'), Type.Literal('NATIVE'), Type.Literal('REWARDED')]);
 
+/** Slug: chữ thường không dấu, số, gạch ngang; không bắt đầu/kết thúc bằng gạch. */
+export const SLUG_PATTERN = '^[a-z0-9]+(?:-[a-z0-9]+)*$';
+export const Slug = Type.String({ pattern: SLUG_PATTERN, minLength: 2, maxLength: 120 });
+
 export const StorySummary = Type.Object({
   id: Type.String(),
   slug: Type.String(),
@@ -41,12 +45,23 @@ export const ChapterListItem = Type.Object({
 });
 export type ChapterListItem = Static<typeof ChapterListItem>;
 
-export const StoryDetail = Type.Composite([StorySummary, Type.Object({ chapters: Type.Array(ChapterListItem) })]);
+export const StoryDetail = Type.Composite([
+  StorySummary,
+  Type.Object({
+    chapters: Type.Array(ChapterListItem),
+    skipIntro: Type.Boolean(),
+    youtubeAudioUrl: Type.Union([Type.String(), Type.Null()]),
+    seoTitle: Type.Union([Type.String(), Type.Null()]),
+    seoDescription: Type.Union([Type.String(), Type.Null()]),
+  }),
+]);
 export type StoryDetail = Static<typeof StoryDetail>;
 
 const ChapterBase = Type.Object({
   storySlug: Type.String(),
   storyTitle: Type.String(),
+  /** Link YouTube audio của truyện (đã validate khi lưu) */
+  storyAudioUrl: Type.Union([Type.String(), Type.Null()]),
   number: Type.Integer(),
   title: Type.String(),
   wordCount: Type.Integer(),
@@ -155,6 +170,31 @@ export const AdminStory = Type.Object({
 });
 export type AdminStory = Static<typeof AdminStory>;
 
+export const AdminStoryDetail = Type.Composite([
+  AdminStory,
+  Type.Object({
+    description: Type.String(),
+    coverUrl: Type.Union([Type.String(), Type.Null()]),
+    genres: Type.Array(Type.String()),
+    seoTitle: Type.Union([Type.String(), Type.Null()]),
+    seoDescription: Type.Union([Type.String(), Type.Null()]),
+    skipIntro: Type.Boolean(),
+    youtubeAudioUrl: Type.Union([Type.String(), Type.Null()]),
+    publishedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+    viewCount: Type.Integer(),
+    aliases: Type.Array(Type.String()),
+  }),
+]);
+export type AdminStoryDetail = Static<typeof AdminStoryDetail>;
+
+export const AddAliasBody = Type.Object({ slug: Slug });
+export const RandomAliasesBody = Type.Object({ count: Type.Integer({ minimum: 1, maximum: 10 }) });
+export const StoryAliases = Type.Object({ aliases: Type.Array(Type.String()) });
+export type StoryAliases = Static<typeof StoryAliases>;
+
+export const UploadResult = Type.Object({ url: Type.String() });
+export type UploadResult = Static<typeof UploadResult>;
+
 export const CreateStoryBody = Type.Object({
   title: Type.String({ minLength: 1, maxLength: 200 }),
   authorName: Type.String({ minLength: 1, maxLength: 100 }),
@@ -166,13 +206,37 @@ export const CreateStoryBody = Type.Object({
 });
 export type CreateStoryBody = Static<typeof CreateStoryBody>;
 
+
+/** Chỉ nhận link video YouTube (watch, youtu.be, shorts, embed). Web tự dựng iframe từ video id. */
+export const YOUTUBE_URL_PATTERN =
+  '^https://(?:www\\.|m\\.)?(?:youtube\\.com/(?:watch\\?v=|shorts/|embed/)|youtu\\.be/)([A-Za-z0-9_-]{11})(?:[?&#].*)?$';
+
+export function youtubeVideoId(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const m = new RegExp(YOUTUBE_URL_PATTERN).exec(url);
+  return m?.[1] ?? null;
+}
+
+const NullableString = (opts: { maxLength: number }) => Type.Union([Type.String(opts), Type.Null()]);
+
 export const UpdateStoryBody = Type.Partial(
   Type.Object({
     title: Type.String({ minLength: 1, maxLength: 200 }),
+    slug: Slug,
+    authorName: Type.String({ minLength: 1, maxLength: 100 }),
     description: Type.String({ maxLength: 5000 }),
+    genres: Type.Array(Type.String({ minLength: 1, maxLength: 50 }), { maxItems: 10 }),
+    coverUrl: Type.Union([Type.String({ maxLength: 2000, pattern: '^(https?://|/api/uploads/)' }), Type.Null()]),
     freeChapterCount: Type.Integer({ minimum: 0, maximum: 100000 }),
     status: StoryStatus,
     publishState: PublishState,
+    publishedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+    skipIntro: Type.Boolean(),
+    youtubeAudioUrl: Type.Union([Type.String({ pattern: YOUTUBE_URL_PATTERN, maxLength: 300 }), Type.Null()]),
+    /** Google cắt ở khoảng 60 ký tự; cho phép dài hơn nhưng web cảnh báo */
+    seoTitle: NullableString({ maxLength: 200 }),
+    /** Google cắt ở khoảng 160 ký tự */
+    seoDescription: NullableString({ maxLength: 400 }),
   }),
   { minProperties: 1 },
 );
@@ -186,6 +250,7 @@ export const AdminChapter = Type.Object({
   lockMode: LockMode,
   publishState: PublishState,
   locked: Type.Boolean(),
+  viewCount: Type.Integer(),
   updatedAt: Type.String({ format: 'date-time' }),
 });
 export type AdminChapter = Static<typeof AdminChapter>;

@@ -20,6 +20,9 @@ const EnvSchema = Type.Object({
   CLONE_ALLOW_PRIVATE_HOSTS: Type.Boolean({ default: false }),
   CLONE_MAX_CHAPTERS: Type.Integer({ minimum: 1, maximum: 2000, default: 300 }),
   CLONE_REQUEST_DELAY_MS: Type.Integer({ minimum: 0, default: 500 }),
+  /** Thư mục lưu ảnh upload (dev). Production nên thay bằng S3/R2. */
+  UPLOAD_DIR: Type.String({ default: './uploads' }),
+  UPLOAD_MAX_MB: Type.Number({ minimum: 0.1, maximum: 20, default: 2 }),
 });
 
 export type Env = Static<typeof EnvSchema>;

@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { permanentRedirect, redirect } from 'next/navigation';
+import { YoutubeAudio } from '@/components/story/youtube-audio';
 import type { StoryDetail } from '@doc-truyen/shared';
 import { ContinueReading } from '@/components/story/continue-reading';
 import { StoryCover } from '@/components/story/cover';
@@ -11,12 +13,23 @@ type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const story = await apiGet<StoryDetail>(`/stories/${encodeURIComponent(slug)}`);
-  return { title: story.title, description: story.description.slice(0, 160), alternates: { canonical: `/truyen/${slug}` } };
+  const title = story.seoTitle ?? story.title;
+  const description = story.seoDescription ?? story.description.slice(0, 160);
+  return {
+    // absolute: tiêu đề SEO admin nhập là tiêu đề cuối cùng, không gắn thêm hậu tố site
+    title: story.seoTitle ? { absolute: story.seoTitle } : story.title,
+    description,
+    alternates: { canonical: `/truyen/${story.slug}` },
+    openGraph: { title, description, type: 'book', ...(story.coverUrl && { images: [story.coverUrl] }) },
+  };
 }
 
 export default async function StoryPage({ params }: Props) {
   const { slug } = await params;
   const story = await apiGet<StoryDetail>(`/stories/${encodeURIComponent(slug)}`);
+  if (slug !== story.slug) permanentRedirect(`/truyen/${story.slug}`);
+  const first = story.chapters[0];
+  if (story.skipIntro && first) redirect(`/truyen/${story.slug}/chuong/${first.number}`);
   const lockedCount = story.chapters.filter((c) => c.locked).length;
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -54,7 +67,8 @@ export default async function StoryPage({ params }: Props) {
             <dt className="text-stone-500">Lượt đọc</dt>
             <dd>{formatNumber(story.viewCount)}</dd>
           </dl>
-          <p className="mt-4 leading-relaxed text-stone-700">{story.description}</p>
+          <p className="mt-4 whitespace-pre-line leading-relaxed text-stone-700">{story.description}</p>
+          <YoutubeAudio url={story.youtubeAudioUrl} className="mt-4 max-w-md" />
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <ContinueReading slug={story.slug} />
             {lockedCount > 0 && (

@@ -14,15 +14,17 @@ export function ChapterListManager({ storyId, initial, canDelete }: { storyId: s
   const [order, setOrder] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
   const dirty = order.some((c, i) => c.id !== initial[i]?.id);
 
-  function move(i: number, delta: -1 | 1) {
-    const j = i + delta;
-    if (j < 0 || j >= order.length) return;
+  function moveTo(from: number, to: number) {
+    if (from === to || to < 0 || to >= order.length) return;
     const next = [...order];
-    [next[i], next[j]] = [next[j]!, next[i]!];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item!);
     setOrder(next);
   }
+  const move = (i: number, delta: -1 | 1) => moveTo(i, i + delta);
 
   async function run(fn: () => Promise<unknown>, fallback: string) {
     setError(null);
@@ -66,18 +68,39 @@ export function ChapterListManager({ storyId, initial, canDelete }: { storyId: s
       <table className="w-full text-sm">
         <thead className="bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500">
           <tr>
-            <th className="px-4 py-3">#</th>
+            <th className="w-8 px-2 py-3" aria-label="Kéo để sắp xếp" />
+            <th className="px-2 py-3">#</th>
             <th className="px-4 py-3">Tiêu đề</th>
             <th className="px-4 py-3">Khóa</th>
             <th className="px-4 py-3">Trạng thái</th>
             <th className="px-4 py-3 text-right">Số chữ</th>
+            <th className="px-4 py-3 text-right">Lượt xem</th>
             <th className="px-4 py-3 text-right">Thao tác</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-stone-100">
           {order.map((c, i) => (
-            <tr key={c.id}>
-              <td className="px-4 py-2.5 tabular-nums text-stone-500">{i + 1}</td>
+            <tr
+              key={c.id}
+              draggable={!busy}
+              onDragStart={(e) => {
+                setDragIndex(i);
+                e.dataTransfer.effectAllowed = 'move';
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (dragIndex !== null && dragIndex !== i) {
+                  moveTo(dragIndex, i);
+                  setDragIndex(i);
+                }
+              }}
+              onDragEnd={() => setDragIndex(null)}
+              className={dragIndex === i ? 'bg-brand-50 opacity-70' : ''}
+            >
+              <td className="cursor-grab px-2 py-2.5 text-center text-stone-400 active:cursor-grabbing" title="Kéo để sắp xếp">⠿</td>
+              <td className="px-2 py-2.5 tabular-nums">
+                <span className={c.number !== i + 1 ? 'font-semibold text-amber-700' : 'text-stone-500'}>{String(i + 1).padStart(2, '0')}</span>
+              </td>
               <td className="px-4 py-2.5">
                 <Link href={`/admin/chuong/${c.id}`} className="hover:text-brand-600">{c.title}</Link>
               </td>
@@ -87,6 +110,7 @@ export function ChapterListManager({ storyId, initial, canDelete }: { storyId: s
               </td>
               <td className="px-4 py-2.5">{PUBLISH_LABEL[c.publishState]}</td>
               <td className="px-4 py-2.5 text-right tabular-nums">{c.wordCount.toLocaleString('vi-VN')}</td>
+              <td className="px-4 py-2.5 text-right tabular-nums text-stone-500">👁 {c.viewCount.toLocaleString('vi-VN')}</td>
               <td className="whitespace-nowrap px-4 py-2.5 text-right">
                 <button aria-label="Lên" disabled={i === 0 || busy} onClick={() => move(i, -1)} className="rounded px-1.5 text-stone-500 hover:bg-stone-100 disabled:opacity-30">↑</button>
                 <button aria-label="Xuống" disabled={i === order.length - 1 || busy} onClick={() => move(i, 1)} className="rounded px-1.5 text-stone-500 hover:bg-stone-100 disabled:opacity-30">↓</button>

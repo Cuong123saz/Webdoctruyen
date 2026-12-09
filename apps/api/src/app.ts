@@ -19,6 +19,7 @@ import { cloneRoutes } from './modules/clone/routes.ts';
 import { settingsRoutes } from './modules/settings/routes.ts';
 import { tokensRoutes } from './modules/tokens/routes.ts';
 import { usersRoutes } from './modules/users/routes.ts';
+import { uploadsRoutes } from './modules/uploads/routes.ts';
 
 export async function buildApp(env: Env, opts: { startWorkers?: boolean } = {}): Promise<FastifyInstance> {
   const app = Fastify({
@@ -66,6 +67,7 @@ export async function buildApp(env: Env, opts: { startWorkers?: boolean } = {}):
   await app.register(unlockRoutes);
   await app.register(authRoutes);
   await app.register(settingsRoutes);
+  await app.register(uploadsRoutes);
   await app.register(adminRoutes, { prefix: '/admin' });
   await app.register(usersRoutes, { prefix: '/admin' });
   await app.register(tokensRoutes, { prefix: '/me' });

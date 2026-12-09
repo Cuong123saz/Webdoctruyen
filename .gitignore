@@ -9,3 +9,7 @@ packages/db/src/generated
 apps/web/next-env.d.ts
 *.tsbuildinfo
 dump.rdb
+
+# Ảnh upload khi chạy local
+apps/api/uploads/
+uploads/

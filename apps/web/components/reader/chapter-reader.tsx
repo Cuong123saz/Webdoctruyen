@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { ChapterView, PublicAdSlot, UnlockSession } from '@doc-truyen/shared';
 import { AdSlot } from '@/components/ad-slot';
+import { YoutubeAudio } from '@/components/story/youtube-audio';
 import { displayConfig, getAdProvider } from '@/lib/ads';
 import { api, ClientApiError } from '@/lib/api-client';
 import { readScrollRatio, saveLastChapter, saveScrollRatio } from '@/lib/reading-history';
@@ -174,6 +175,7 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
               Chương {chapter.number}: {chapter.title}
             </h1>
             <p className="mt-2 text-xs opacity-50">{chapter.wordCount.toLocaleString('vi-VN')} chữ</p>
+            <YoutubeAudio url={chapter.storyAudioUrl} className="mx-auto mt-4 max-w-md text-left" />
             {justUnlocked && (
               <p className="mt-3 inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800">
                 Đã mở khóa chương này trong 24 giờ

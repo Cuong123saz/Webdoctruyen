@@ -17,7 +17,8 @@ Website đọc truyện chữ có module quảng cáo độc lập và **mở kh
 | Quản trị (`/admin`) | Bật/tắt từng vị trí, chọn thiết bị, sửa nhà tài trợ/nút; thống kê trong ngày; tạo truyện; soạn/sửa chương có xem trước và tự lưu nháp |
 | Phân quyền | 4 vai trò Quản trị viên / Biên tập viên / Tác giả / Độc giả, kiểm tra ở API cho từng route. Tác giả chỉ thấy truyện của mình (truyện người khác trả 404). Trang **Người dùng và vai trò** có bảng quyền và đổi vai trò, có hiệu lực ngay |
 | Google Analytics | Trang **Cài đặt**: chỉ nhập Measurement ID `G-XXXX`, hệ thống tự sinh gtag. Không có ô dán script tùy ý (chống XSS) |
-| Chương | Nhập nhiều chương một lần (dán văn bản, tự tách theo dòng "Chương N"), sắp xếp lại bằng nút ↑ ↓, xóa chương thì các chương sau tự dồn số. Mục lục và prev/next qua API |
+| Sửa truyện | Trang 2 cột như CMS: slug tùy chỉnh (đổi slug thì slug cũ tự thành slug phụ, link cũ chuyển hướng vĩnh viễn), slug thay thế (thêm tay hoặc sinh ngẫu nhiên), bỏ qua giới thiệu để vào thẳng Chương 1, audio YouTube (chỉ tải player khi bấm nghe), ảnh bìa upload hoặc dán URL, ngày xuất bản (hẹn giờ), tiêu đề/mô tả SEO có bộ đếm và xem trước Google |
+| Chương | Kéo thả để sắp xếp, cột lượt xem từng chương. Nhập nhiều chương một lần (dán văn bản, tự tách theo dòng "Chương N"), sắp xếp lại bằng kéo thả hoặc nút ↑ ↓, xóa chương thì các chương sau tự dồn số. Mục lục và prev/next qua API |
 | Lượt xem | `POST …/track-view` sau 5 giây đọc; mỗi người đọc chỉ tính 1 lần mỗi chương trong `VIEW_COOLDOWN_SECONDS` (mặc định 30 phút) |
 | API token | Trang **API và token**: tạo token Bearer (`dt_…`, chỉ hiện một lần, DB chỉ lưu hash), thu hồi, bảng endpoint. Swagger UI tại `/docs` |
 | Clone từ URL | Dán link trang truyện → hàng đợi BullMQ tải từng chương, lưu thành truyện **Nháp**. Chặn SSRF (IP nội bộ, metadata cloud), giới hạn redirect, kích thước, số chương. Xem phần bản quyền bên dưới |
@@ -67,7 +68,7 @@ Kịch bản demo cho khách:
 
 ```bash
 pnpm typecheck
-pnpm --filter @doc-truyen/api test   # 44 test, chạy trên DB riêng doctruyen_test
+pnpm --filter @doc-truyen/api test   # 55 test, chạy trên DB riêng doctruyen_test
 ```
 
 Test dùng database `TEST_DATABASE_URL` (mặc định `postgresql://app:app@localhost:5432/doctruyen_test`) và Redis DB 15, không đụng dữ liệu dev. Tạo DB test một lần: `createdb -O app doctruyen_test`.
@@ -111,9 +112,9 @@ Kỹ thuật: `apps/api/src/lib/safe-fetch.ts` chặn IP nội bộ ngay lúc k�
 
 ## Chưa làm (theo lộ trình)
 
-- Ô soạn chương đang là văn bản thuần, TipTap ở giai đoạn 3; chưa nhập TXT/DOCX, chưa hẹn giờ đăng.
+- Ô soạn chương đang là văn bản thuần, TipTap ở giai đoạn 3; chưa nhập TXT/DOCX, chưa hẹn giờ đăng từng chương (truyện thì đã hẹn giờ được).
 - API đăng ký độc giả đã có (`POST /auth/register`, luôn tạo vai trò Độc giả), chưa có trang đăng ký trên web. Chưa có tủ truyện, tìm kiếm (giai đoạn 2). Lịch sử đọc đang lưu ở trình duyệt.
-- Sắp xếp chương bằng nút ↑ ↓; kéo thả để sau.
-- Chưa upload ảnh bìa lên S3; bìa đang sinh từ tên truyện.
+- Ảnh bìa đang lưu trên ổ đĩa (`UPLOAD_DIR`). Phải chuyển sang S3/R2 trước khi chạy nhiều instance hoặc deploy.
+- Chưa làm từ CMS mẫu: đa ngôn ngữ (EN/VI/ZH/KO), nút "Phân tích chương" bằng AI, trình soạn thảo rich text, "Chèn ảnh vào tất cả chương".
 - Gom lượt đọc dùng `setInterval` trong API; chuyển sang BullMQ repeatable job khi chạy nhiều instance. Worker clone đang chạy chung process với API.
 - API chạy bằng `tsx` thay vì build ra JS; đủ cho demo, cần bước build trước khi lên production.

@@ -5,6 +5,11 @@ import {
   AdminChapter,
   AdminChapterDetail,
   AdminStory,
+  AdminStoryDetail,
+  AddAliasBody,
+  RandomAliasesBody,
+  StoryAliases,
+  Slug,
   AdStats,
   BulkChaptersBody,
   BulkChaptersResult,
@@ -78,14 +83,38 @@ export const adminRoutes: FastifyPluginAsyncTypebox = async (app) => {
 
   app.get(
     '/stories/:id',
-    { preHandler: need('stories:edit-own'), schema: { tags: ['admin-stories'], params: Id, response: { 200: AdminStory, ...errors } } },
+    { preHandler: need('stories:edit-own'), schema: { tags: ['admin-stories'], params: Id, response: { 200: AdminStoryDetail, ...errors } } },
     (request) => service.getStory(actorOf(request), request.params.id),
   );
 
   app.patch(
     '/stories/:id',
-    { preHandler: need('stories:edit-own'), schema: { tags: ['admin-stories'], params: Id, body: UpdateStoryBody, response: { 200: AdminStory, ...errors } } },
+    { preHandler: need('stories:edit-own'), schema: { tags: ['admin-stories'], params: Id, body: UpdateStoryBody, response: { 200: AdminStoryDetail, ...errors } } },
     (request) => service.updateStory(actorOf(request), request.params.id, request.body),
+  );
+
+  /* ---------- Slug phụ ---------- */
+  const aliasSchema = { tags: ['admin-stories'], params: Id, response: { 200: StoryAliases, ...errors } };
+
+  app.post(
+    '/stories/:id/aliases',
+    { preHandler: need('stories:edit-own'), schema: { ...aliasSchema, body: AddAliasBody, description: 'Thêm slug phụ. Slug chính và slug phụ không được trùng giữa các truyện.' } },
+    async (request) => ({ aliases: await service.addAlias(actorOf(request), request.params.id, request.body.slug) }),
+  );
+
+  app.post(
+    '/stories/:id/aliases/random',
+    { preHandler: need('stories:edit-own'), schema: { ...aliasSchema, body: RandomAliasesBody, description: 'Sinh ngẫu nhiên n slug phụ (tối đa 20 mỗi truyện).' } },
+    async (request) => ({ aliases: await service.randomAliases(actorOf(request), request.params.id, request.body.count) }),
+  );
+
+  app.delete(
+    '/stories/:id/aliases/:slug',
+    {
+      preHandler: need('stories:edit-own'),
+      schema: { ...aliasSchema, params: Type.Composite([Id, Type.Object({ slug: Slug })]) },
+    },
+    async (request) => ({ aliases: await service.removeAlias(actorOf(request), request.params.id, request.params.slug) }),
   );
 
   /* ---------- Chương ---------- */

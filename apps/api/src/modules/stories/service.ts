@@ -1,6 +1,7 @@
 import { isChapterLockedByRule, type StoryDetail, type StorySummary } from '@doc-truyen/shared';
 import type { PrismaClient, Prisma } from '@doc-truyen/db';
 import { notFound } from '../../lib/errors.ts';
+import { canonicalStorySlug, publicStoryWhere } from '../../lib/public-story.ts';
 
 const summarySelect = {
   id: true,
@@ -42,7 +43,7 @@ export function createStoriesService(prisma: PrismaClient) {
   return {
     async list(sort: StorySort, limit: number): Promise<StorySummary[]> {
       const rows = await prisma.story.findMany({
-        where: { publishState: 'PUBLISHED' },
+        where: publicStoryWhere(),
         orderBy: sort === 'popular' ? { viewCount: 'desc' } : { lastChapterAt: { sort: 'desc', nulls: 'last' } },
         take: limit,
         select: summarySelect,
@@ -50,11 +51,17 @@ export function createStoriesService(prisma: PrismaClient) {
       return rows.map(toSummary);
     },
 
+    /** Nhận cả slug phụ: trả về truyện với slug chính, web tự redirect 301. */
     async detail(slug: string): Promise<StoryDetail> {
+      const canonical = await canonicalStorySlug(prisma, slug);
       const row = await prisma.story.findFirst({
-        where: { slug, publishState: 'PUBLISHED' },
+        where: { slug: canonical, ...publicStoryWhere() },
         select: {
           ...summarySelect,
+          skipIntro: true,
+          youtubeAudioUrl: true,
+          seoTitle: true,
+          seoDescription: true,
           chapters: {
             where: { publishState: 'PUBLISHED' },
             orderBy: { number: 'asc' },
@@ -65,6 +72,10 @@ export function createStoriesService(prisma: PrismaClient) {
       if (!row) throw notFound('Truyện');
       return {
         ...toSummary(row),
+        skipIntro: row.skipIntro,
+        youtubeAudioUrl: row.youtubeAudioUrl,
+        seoTitle: row.seoTitle,
+        seoDescription: row.seoDescription,
         chapters: row.chapters.map((c) => ({
           number: c.number,
           title: c.title,
