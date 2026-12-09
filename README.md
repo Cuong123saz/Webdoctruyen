@@ -141,7 +141,21 @@ Google Publisher Tag (rewarded ads trên web) **không có server-side verificat
 
 ## Đổi sang quảng cáo thật
 
-Đặt `NEXT_PUBLIC_AD_PROVIDER=gpt`, nạp script Google Publisher Tag ở layout và điền `adUnitPath` vào `config` của slot trong admin. `apps/web/lib/ads/gpt-provider.ts` đã viết theo tài liệu GPT rewarded ads nhưng **chưa kiểm thử với tài khoản thật**. Cần tài khoản Google Ad Manager đủ điều kiện.
+Mỗi vị trí (CMS → Quảng cáo → "Cài đặt nội dung") chọn một nguồn:
+
+| Nguồn | Nhập gì | Click đi đâu |
+| --- | --- | --- |
+| Demo | Chữ nhà tài trợ + nút | Không đi đâu (`#`) |
+| Trực tiếp | Ảnh banner (upload JPG/PNG/WebP), link đích `https://`, chữ nhà tài trợ, nút | `/api/ads/click/:slotKey` → API đếm click (1 lần/IP/30 giây) → 302 tới link lưu trong DB |
+| Google AdSense | Mã đơn vị `data-ad-slot` (chỉ số) | Google xử lý, click xem trong tài khoản AdSense |
+
+AdSense cần thêm **mã nhà xuất bản** `ca-pub-…` ở CMS → Cài đặt. Site tự chèn `adsbygoogle.js` và tự sinh `/ads.txt`.
+
+Vì sao làm vậy:
+- **Không open redirect**: `/ads/click/:slotKey` chỉ redirect tới URL admin đã lưu, không bao giờ nhận URL từ query string. API công khai `/ads/slots` cũng không trả `targetUrl`, nên click buộc phải đi qua server.
+- **Không XSS**: config quảng cáo là schema đóng (`additionalProperties: false`), mọi mã Google validate bằng regex ở API và kiểm tra lại ở web. Không có ô dán script.
+
+Quảng cáo có thưởng (mở khóa chương) vẫn theo `NEXT_PUBLIC_AD_PROVIDER`: đặt `gpt` thì trang đọc tự nạp Google Publisher Tag và dùng `adUnitPath` của vị trí `reader.unlock`. AdSense không có rewarded cho web, cần Google Ad Manager. `apps/web/lib/ads/gpt-provider.ts` viết theo tài liệu nhưng **chưa kiểm thử với tài khoản thật**.
 
 ## Chưa làm (theo lộ trình)
 

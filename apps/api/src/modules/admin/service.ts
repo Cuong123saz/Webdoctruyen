@@ -4,6 +4,7 @@ import {
   type BulkChaptersBody,
   type BulkChaptersResult,
   type AdminAdSlot,
+  type AdSlotConfig,
   type AdminChapter,
   type AdminChapterDetail,
   type AdminStory,
@@ -19,7 +20,7 @@ import {
 import { randomBytes } from 'node:crypto';
 import { renderChapter, type Prisma, type PrismaClient } from '@doc-truyen/db';
 import { AppError, notFound } from '../../lib/errors.ts';
-import type { AdsService } from '../ads/service.ts';
+import { isSafeTargetUrl, type AdsService } from '../ads/service.ts';
 import type { ChaptersService } from '../chapters/service.ts';
 import type { SessionUser } from '../../plugins/viewer.ts';
 
@@ -33,6 +34,23 @@ export function slugify(input: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 120);
+}
+
+/**
+ * Ràng buộc chéo giữa các trường config mà JSON Schema khó diễn đạt rõ.
+ * Schema đã chặn kiểu dữ liệu và pattern; ở đây chặn tổ hợp vô nghĩa.
+ */
+export function assertAdConfig(format: AdminAdSlot['format'], config: AdSlotConfig): void {
+  const source = config.source ?? 'demo';
+  const bad = (message: string): never => {
+    throw new AppError(400, 'INVALID_AD_CONFIG', message);
+  };
+  if (format === 'REWARDED' && source !== 'demo') bad('Vị trí có thưởng dùng Google Ad Manager (adUnitPath), không chọn nguồn trực tiếp/AdSense');
+  if (source === 'direct') {
+    if (!config.targetUrl || !isSafeTargetUrl(config.targetUrl)) bad('Quảng cáo trực tiếp cần link đích https:// hợp lệ');
+    if (!config.imageUrl && !config.sponsor) bad('Quảng cáo trực tiếp cần ảnh banner hoặc tên nhà tài trợ');
+  }
+  if (source === 'adsense' && !config.adSlotId) bad('Nguồn AdSense cần mã đơn vị quảng cáo (data-ad-slot)');
 }
 
 const storySelect = {
@@ -211,12 +229,15 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
     },
 
     async updateAdSlot(id: string, body: UpdateAdSlotBody): Promise<AdminAdSlot> {
-      const exists = await prisma.adSlot.findUnique({ where: { id }, select: { id: true } });
+      const exists = await prisma.adSlot.findUnique({ where: { id }, select: { id: true, format: true } });
       if (!exists) throw notFound('Vị trí quảng cáo');
       const data: Prisma.AdSlotUpdateInput = {};
       if (body.enabled !== undefined) data.enabled = body.enabled;
       if (body.device !== undefined) data.device = body.device;
-      if (body.config !== undefined) data.config = body.config as Prisma.InputJsonValue;
+      if (body.config !== undefined) {
+        assertAdConfig(exists.format, body.config);
+        data.config = body.config as Prisma.InputJsonValue;
+      }
       const r = await prisma.adSlot.update({ where: { id }, data });
       await ads.invalidateSlots();
       return toAdminSlot(r);

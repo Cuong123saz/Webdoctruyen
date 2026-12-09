@@ -4,7 +4,9 @@ import type { Redis } from 'ioredis';
 import { vnDateKey } from '../../lib/time.ts';
 import type { DailyStat } from '@doc-truyen/shared';
 
-const SLOTS_CACHE_KEY = 'ads:slots:public';
+const SLOTS_CACHE_KEY = 'ads:slots:enabled:v2';
+/** Một IP bấm cùng vị trí nhiều lần trong khoảng này chỉ tính 1 click (chống bấm dồn / bơm số). */
+const CLICK_DEDUPE_SECONDS = 30;
 const SLOTS_CACHE_TTL = 60;
 /** Redis chỉ giữ vài ngày; số liệu lâu dài nằm ở AdStatDaily (job rollup-ad-stats). */
 const STATS_TTL_SECONDS = 7 * 24 * 3600;
@@ -13,9 +15,20 @@ export const statsKey = (date: string): string => `ads:stats:${date}`;
 
 type Json = Record<string, unknown>;
 
+/** Kiểm tra lần hai khi redirect (dữ liệu cũ trong DB có thể chưa qua validate mới). */
+export function isSafeTargetUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' && u.username === '' && u.password === '' && u.hostname.includes('.');
+  } catch {
+    return false;
+  }
+}
+
 export function createAdsService(prisma: PrismaClient, redis: Redis) {
   return {
-    async publicSlots(): Promise<PublicAdSlot[]> {
+    /** Slot đang bật, ĐẦY ĐỦ config (kể cả targetUrl). Chỉ dùng trong server. */
+    async enabledSlots(): Promise<PublicAdSlot[]> {
       const cached = await redis.get(SLOTS_CACHE_KEY);
       if (cached) return JSON.parse(cached) as PublicAdSlot[];
       const rows = await prisma.adSlot.findMany({
@@ -28,14 +41,45 @@ export function createAdsService(prisma: PrismaClient, redis: Redis) {
       return slots;
     },
 
+    /**
+     * Bản gửi ra trình duyệt: bỏ targetUrl. Web chỉ biết /ads/click/:key,
+     * nên mọi click quảng cáo trực tiếp buộc phải đi qua server để được đếm.
+     */
+    async publicSlots(): Promise<PublicAdSlot[]> {
+      const slots = await this.enabledSlots();
+      return slots.map(({ config, ...rest }) => {
+        const { targetUrl, ...pub } = config;
+        return { ...rest, config: { ...pub, hasLink: typeof targetUrl === 'string' } };
+      });
+    },
+
+    /**
+     * Link đích cho click quảng cáo trực tiếp. URL chỉ lấy từ DB (admin nhập, đã validate https),
+     * không bao giờ lấy từ query string: đó là cách tránh open redirect.
+     * Trả null khi slot không tồn tại / tắt / không phải nguồn direct.
+     */
+    async clickTarget(slotKey: string, ip: string): Promise<string | null> {
+      const slot = (await this.enabledSlots()).find((s) => s.key === slotKey);
+      const target = slot?.config.targetUrl;
+      if (!slot || slot.config.source !== 'direct' || typeof target !== 'string' || !isSafeTargetUrl(target)) return null;
+      const fresh = await redis.set(`ads:click:seen:${slotKey}:${ip}`, '1', 'EX', CLICK_DEDUPE_SECONDS, 'NX');
+      if (fresh === 'OK') {
+        const key = statsKey(vnDateKey());
+        await redis.multi().hincrby(key, `${slotKey}:click`, 1).expire(key, STATS_TTL_SECONDS).exec();
+      }
+      return target;
+    },
+
     async invalidateSlots(): Promise<void> {
       await redis.del(SLOTS_CACHE_KEY);
     },
 
     /** Chỉ đếm cho slot đang bật, tránh người ngoài bơm số liệu cho key tùy ý. */
     async recordEvent(slotKey: string, type: 'impression' | 'click'): Promise<boolean> {
-      const slots = await this.publicSlots();
-      if (!slots.some((s) => s.key === slotKey)) return false;
+      const slot = (await this.enabledSlots()).find((s) => s.key === slotKey);
+      if (!slot) return false;
+      // Click của quảng cáo trực tiếp chỉ đếm ở server (clickTarget); trình duyệt tự báo thì bỏ qua để khỏi đếm đôi.
+      if (type === 'click' && slot.config.source === 'direct') return false;
       const key = statsKey(vnDateKey());
       await redis.multi().hincrby(key, `${slotKey}:${type}`, 1).expire(key, STATS_TTL_SECONDS).exec();
       return true;

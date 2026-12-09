@@ -14,7 +14,8 @@ const ENDPOINTS: { group: string; rows: Row[] }[] = [
       ['GET', '/stories/{slug}/chapters', 'Không', 'Mục lục phân trang theo con trỏ: ?after=<nextCursor>&limit=200 (tối đa 500)'],
       ['GET', '/stories/{slug}/chapters/{number}', 'Không', 'Nội dung chương kèm prevNumber / nextNumber. Chương khóa chỉ trả đoạn xem trước'],
       ['POST', '/stories/{slug}/chapters/{number}/track-view', 'Không', 'Tính 1 lượt xem cho mỗi người đọc trong thời gian cooldown (mặc định 30 phút)'],
-      ['GET', '/site-settings', 'Không', 'Cài đặt công khai (GA Measurement ID)'],
+      ['GET', '/site-settings', 'Không', 'Cài đặt công khai (GA Measurement ID, mã AdSense)'],
+      ['GET', '/ads/click/:slotKey', 'Không', 'Đếm click quảng cáo trực tiếp rồi 302 tới link đích lưu trong DB'],
     ],
   },
   {

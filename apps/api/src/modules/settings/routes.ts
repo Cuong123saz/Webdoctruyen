@@ -2,20 +2,21 @@ import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { ErrorResponse, PublicSiteSettings, UnlockSettings, UpdateSiteSettingsBody } from '@doc-truyen/shared';
 import { createUnlockSettings } from '../unlock/settings.ts';
 
-const CACHE_KEY = 'settings:public';
+const CACHE_KEY = 'settings:public:v2';
 const GA_KEY = 'gaMeasurementId';
+const ADSENSE_KEY = 'adsenseClientId';
 
 /**
- * Cài đặt site. Analytics chỉ nhận Measurement ID dạng G-XXXX (validate bằng pattern),
- * web tự sinh thẻ gtag. Không có ô dán script tùy ý: ô đó là cửa cho XSS lưu trữ.
+ * Cài đặt site. Analytics chỉ nhận Measurement ID dạng G-XXXX, AdSense chỉ nhận ca-pub-<16 số>
+ * (validate bằng pattern); web tự sinh thẻ script. Không có ô dán script tùy ý: ô đó là cửa cho XSS lưu trữ.
  */
 export const settingsRoutes: FastifyPluginAsyncTypebox = async (app) => {
   async function read(): Promise<PublicSiteSettings> {
     const cached = await app.redis.get(CACHE_KEY);
     if (cached) return JSON.parse(cached) as PublicSiteSettings;
-    const rows = await app.prisma.siteSetting.findMany({ where: { key: { in: [GA_KEY] } } });
+    const rows = await app.prisma.siteSetting.findMany({ where: { key: { in: [GA_KEY, ADSENSE_KEY] } } });
     const map = new Map(rows.map((r) => [r.key, r.value]));
-    const value = { gaMeasurementId: map.get(GA_KEY) ?? null };
+    const value = { gaMeasurementId: map.get(GA_KEY) ?? null, adsenseClientId: map.get(ADSENSE_KEY) ?? null };
     await app.redis.set(CACHE_KEY, JSON.stringify(value), 'EX', 300);
     return value;
   }
@@ -29,12 +30,20 @@ export const settingsRoutes: FastifyPluginAsyncTypebox = async (app) => {
       schema: { tags: ['settings'], body: UpdateSiteSettingsBody, response: { 200: PublicSiteSettings, 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse } },
     },
     async (request) => {
-      const id = request.body.gaMeasurementId;
-      if (id === null) {
-        await app.prisma.siteSetting.deleteMany({ where: { key: GA_KEY } });
-      } else {
-        await app.prisma.siteSetting.upsert({ where: { key: GA_KEY }, update: { value: id }, create: { key: GA_KEY, value: id } });
+      const fields = [
+        [GA_KEY, request.body.gaMeasurementId],
+        [ADSENSE_KEY, request.body.adsenseClientId],
+      ] as const;
+      const ops = [];
+      for (const [key, value] of fields) {
+        if (value === undefined) continue; // không gửi = giữ nguyên
+        ops.push(
+          value === null
+            ? app.prisma.siteSetting.deleteMany({ where: { key } })
+            : app.prisma.siteSetting.upsert({ where: { key }, update: { value }, create: { key, value } }),
+        );
       }
+      await app.prisma.$transaction(ops);
       await app.redis.del(CACHE_KEY);
       return read();
     },

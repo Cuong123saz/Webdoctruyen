@@ -139,6 +139,50 @@ export const Me = Type.Object({
 });
 export type Me = Static<typeof Me>;
 
+/**
+ * Nguồn quảng cáo của một vị trí:
+ * - demo: khung mẫu để trình diễn, không link thật.
+ * - direct: bán trực tiếp cho nhà tài trợ (ảnh + link đích). Click đi qua GET /ads/click/:slotKey để đếm.
+ * - adsense: Google AdSense, chỉ nhập mã đơn vị quảng cáo (data-ad-slot); mã nhà xuất bản ở Cài đặt.
+ */
+export const AdSource = Type.Union([Type.Literal('demo'), Type.Literal('direct'), Type.Literal('adsense')]);
+export type AdSource = Static<typeof AdSource>;
+
+/** Mã nhà xuất bản AdSense: ca-pub- + 16 chữ số. */
+export const ADSENSE_CLIENT_PATTERN = '^ca-pub-[0-9]{16}$';
+/** data-ad-slot của AdSense: chỉ chữ số. */
+export const ADSENSE_SLOT_PATTERN = '^[0-9]{6,20}$';
+/** Ad unit path của Google Ad Manager: /networkCode/đơn-vị[/đơn-vị-con] */
+export const GAM_AD_UNIT_PATTERN = '^/[0-9]{1,20}(/[A-Za-z0-9_.-]{1,100}){1,5}$';
+/** Link đích quảng cáo: chỉ https, tránh javascript:, data:, http (bị chặn mixed content / dễ giả). */
+export const AD_TARGET_URL_PATTERN = '^https://[^\\s<>"]+$';
+export const AD_SLOT_KEY_PATTERN = '^[a-z0-9]+(?:[.-][a-z0-9]+)*$';
+
+/**
+ * Cấu hình một vị trí quảng cáo. Danh sách trường đóng (additionalProperties: false):
+ * không có trường nào nhận HTML/script, nên CMS không thể là cửa cho XSS.
+ * Ràng buộc chéo (direct cần link, adsense cần mã) kiểm tra ở service.
+ */
+export const AdSlotConfig = Type.Object(
+  {
+    source: Type.Optional(AdSource),
+    width: Type.Optional(Type.Integer({ minimum: 50, maximum: 1200 })),
+    height: Type.Optional(Type.Integer({ minimum: 50, maximum: 1200 })),
+    mobileHeight: Type.Optional(Type.Integer({ minimum: 50, maximum: 1200 })),
+    afterParagraph: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+    durationSeconds: Type.Optional(Type.Integer({ minimum: 3, maximum: 60 })),
+    label: Type.Optional(Type.String({ maxLength: 60 })),
+    sponsor: Type.Optional(Type.String({ maxLength: 80 })),
+    cta: Type.Optional(Type.String({ maxLength: 40 })),
+    imageUrl: Type.Optional(Type.String({ maxLength: 2000, pattern: '^(https://|/api/uploads/)' })),
+    targetUrl: Type.Optional(Type.String({ maxLength: 2000, pattern: AD_TARGET_URL_PATTERN })),
+    adSlotId: Type.Optional(Type.String({ pattern: ADSENSE_SLOT_PATTERN })),
+    adUnitPath: Type.Optional(Type.String({ maxLength: 300, pattern: GAM_AD_UNIT_PATTERN })),
+  },
+  { additionalProperties: false },
+);
+export type AdSlotConfig = Static<typeof AdSlotConfig>;
+
 export const AdminAdSlot = Type.Object({
   id: Type.String(),
   key: Type.String(),
@@ -155,7 +199,7 @@ export const UpdateAdSlotBody = Type.Partial(
   Type.Object({
     enabled: Type.Boolean(),
     device: AdDevice,
-    config: Type.Record(Type.String(), Type.Unknown()),
+    config: AdSlotConfig,
   }),
   { minProperties: 1 },
 );
@@ -364,12 +408,19 @@ export const GA_MEASUREMENT_ID_PATTERN = '^G-[A-Z0-9]{4,16}$';
 
 export const PublicSiteSettings = Type.Object({
   gaMeasurementId: Type.Union([Type.String(), Type.Null()]),
+  /** Mã nhà xuất bản AdSense (ca-pub-...). Web tự sinh thẻ script và /ads.txt. */
+  adsenseClientId: Type.Union([Type.String(), Type.Null()]),
 });
 export type PublicSiteSettings = Static<typeof PublicSiteSettings>;
 
-export const UpdateSiteSettingsBody = Type.Object({
-  gaMeasurementId: Type.Union([Type.String({ pattern: GA_MEASUREMENT_ID_PATTERN }), Type.Null()]),
-});
+/** Gửi trường nào thì cập nhật trường đó; null = xóa. */
+export const UpdateSiteSettingsBody = Type.Partial(
+  Type.Object({
+    gaMeasurementId: Type.Union([Type.String({ pattern: GA_MEASUREMENT_ID_PATTERN }), Type.Null()]),
+    adsenseClientId: Type.Union([Type.String({ pattern: ADSENSE_CLIENT_PATTERN }), Type.Null()]),
+  }),
+  { minProperties: 1 },
+);
 export type UpdateSiteSettingsBody = Static<typeof UpdateSiteSettingsBody>;
 
 /** Cài đặt mở khóa chỉnh trong CMS. 0 = tắt mở khóa khi không có quảng cáo. */
