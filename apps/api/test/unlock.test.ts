@@ -69,7 +69,7 @@ describe('mở khóa chương bằng quảng cáo (chế độ duration: giữ m
     const stranger = await app.inject({
       method: 'POST',
       url: `/unlock-sessions/${sessionId}/complete`,
-      payload: { result: 'granted' },
+      payload: { result: 'granted', provider: 'mock' },
     });
     expect(stranger.statusCode).toBe(403);
   });
@@ -77,8 +77,8 @@ describe('mở khóa chương bằng quảng cáo (chế độ duration: giữ m
   it('mỗi phiên chỉ dùng được một lần', async () => {
     await get(`/stories/${STORY}/chapters/23`);
     const { sessionId } = (await post('/unlock-sessions', { storySlug: STORY, chapterNumber: 23 })).json();
-    expect((await post(`/unlock-sessions/${sessionId}/complete`, { result: 'granted' })).statusCode).toBe(200);
-    const replay = await post(`/unlock-sessions/${sessionId}/complete`, { result: 'granted' });
+    expect((await post(`/unlock-sessions/${sessionId}/complete`, { result: 'granted', provider: 'mock' })).statusCode).toBe(200);
+    const replay = await post(`/unlock-sessions/${sessionId}/complete`, { result: 'granted', provider: 'mock' });
     expect(replay.statusCode).toBe(410);
     expect(replay.json().code).toBe('UNLOCK_SESSION_EXPIRED');
   });
@@ -112,7 +112,7 @@ describe('thời gian xem quảng cáo tối thiểu', () => {
     const res = await app.inject({
       method: 'POST',
       url: `/unlock-sessions/${start.json().sessionId}/complete`,
-      payload: { result: 'granted' },
+      payload: { result: 'granted', provider: 'mock' },
       headers: { cookie: jar.header() },
     });
     expect(res.statusCode).toBe(400);
@@ -131,7 +131,7 @@ describe('thời gian xem quảng cáo tối thiểu', () => {
     const res = await app.inject({
       method: 'POST',
       url: `/unlock-sessions/${start.json().sessionId}/complete`,
-      payload: { result: 'no_fill' },
+      payload: { result: 'no_fill', provider: 'mock' },
       headers: { cookie: jar.header() },
     });
     expect(res.statusCode).toBe(200);

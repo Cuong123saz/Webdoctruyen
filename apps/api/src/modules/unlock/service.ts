@@ -4,6 +4,7 @@ import type { PrismaClient } from '@doc-truyen/db';
 import type { Redis } from 'ioredis';
 import type { Env } from '../../config/env.ts';
 import { AppError } from '../../lib/errors.ts';
+import type { CaptchaVerifier } from '../../lib/turnstile.ts';
 import { vnDateKey } from '../../lib/time.ts';
 import type { Viewer } from '../../plugins/viewer.ts';
 import type { AdsService } from '../ads/service.ts';
@@ -26,6 +27,8 @@ interface StoredSession {
 const sessionKey = (id: string): string => `unlock:sess:${id}`;
 const rateKey = (viewer: Viewer, hour: number): string => `unlock:rl:${viewer.user?.id ?? viewer.anonId}:${hour}`;
 const ipRateKey = (ip: string, hour: number): string => `unlock:rl:ip:${ip}:${hour}`;
+const dayKey = (viewer: Viewer, day: string): string => `unlock:day:${viewer.user?.id ?? viewer.anonId}:${day}`;
+const ipDayKey = (ip: string, day: string): string => `unlock:day:ip:${ip}:${day}`;
 /** no_fill đếm theo cả người xem lẫn IP: đổi cookie không lấy được hạn mức mới. */
 const noFillKeys = (viewer: Viewer, ip: string, day: string): string[] => [
   `unlock:nofill:${viewer.user?.id ?? viewer.anonId}:${day}`,
@@ -41,12 +44,15 @@ interface Deps {
     | 'UNLOCK_MIN_AD_SECONDS'
     | 'UNLOCK_MAX_PER_HOUR'
     | 'UNLOCK_MAX_PER_HOUR_PER_IP'
+    | 'UNLOCK_MAX_PER_DAY'
     | 'UNLOCK_NO_FILL_TTL_HOURS'
     | 'UNLOCK_ALLOWED_PROVIDERS'
   >;
   chapters: ChaptersService;
   ads: AdsService;
   settings: UnlockSettingsStore;
+  /** Có thì mọi phiên mở khóa phải kèm captcha hợp lệ (xác minh phía server). */
+  captcha?: CaptchaVerifier | null;
   now?: () => number;
 }
 
@@ -55,8 +61,12 @@ interface Deps {
  * 1. Tạo phiên (server ghi lại thời điểm bắt đầu).
  * 2. Trình duyệt hiển thị quảng cáo.
  * 3. Hoàn tất phiên: server kiểm tra phiên còn hạn, đúng người, đủ thời gian rồi mới ghi ChapterUnlock.
- * Sự kiện thưởng trên web xảy ra ở trình duyệt nên không chống gian lận tuyệt đối được;
- * rate limit và thời gian tối thiểu giới hạn thiệt hại.
+ *
+ * GIỚI HẠN ĐÃ BIẾT: Google Publisher Tag (quảng cáo có thưởng trên web) KHÔNG có
+ * server-side verification như AdMob. Sự kiện "đã thưởng" chỉ tồn tại trong trình duyệt,
+ * nên server không thể chứng minh quảng cáo đã thật sự chạy. Ta chỉ làm cho gian lận đắt
+ * và chậm: captcha xác minh phía server (Turnstile), phiên dùng 1 lần gắn với cookie,
+ * thời gian tối thiểu, hạn mức theo giờ/ngày cho cả người xem lẫn IP.
  */
 export function createUnlockService(deps: Deps) {
   const now = deps.now ?? Date.now;
@@ -69,16 +79,34 @@ export function createUnlockService(deps: Deps) {
   }
 
   return {
-    async start(storySlug: string, chapterNumber: number, viewer: Viewer, ip: string) {
+    async start(storySlug: string, chapterNumber: number, viewer: Viewer, ip: string, captchaToken?: string) {
       const chapter = await deps.chapters.loadChapter(storySlug, chapterNumber);
       if (!deps.chapters.isLocked(chapter)) {
         throw new AppError(409, 'CHAPTER_NOT_LOCKED', 'Chương này đang miễn phí, không cần mở khóa');
       }
 
+      // Rate limit TRƯỚC captcha: request rác không làm ta gọi Cloudflare vô hạn.
       const hour = Math.floor(now() / 3_600_000);
-      const [perViewer, perIp] = await Promise.all([bump(rateKey(viewer, hour), 3600), bump(ipRateKey(ip, hour), 3600)]);
+      const day = vnDateKey(new Date(now()));
+      const [perViewer, perIp, perViewerDay, perIpDay] = await Promise.all([
+        bump(rateKey(viewer, hour), 3600),
+        bump(ipRateKey(ip, hour), 3600),
+        bump(dayKey(viewer, day), 86_400),
+        bump(ipDayKey(ip, day), 86_400),
+      ]);
       if (perViewer > deps.env.UNLOCK_MAX_PER_HOUR || perIp > deps.env.UNLOCK_MAX_PER_HOUR_PER_IP) {
         throw new AppError(429, 'UNLOCK_RATE_LIMITED', 'Bạn đã mở khóa quá nhiều chương trong một giờ, vui lòng thử lại sau');
+      }
+      // IP được trần rộng hơn (x10) vì nhiều người có thể chung một IP
+      if (perViewerDay > deps.env.UNLOCK_MAX_PER_DAY || perIpDay > deps.env.UNLOCK_MAX_PER_DAY * 10) {
+        throw new AppError(429, 'UNLOCK_DAILY_LIMIT', 'Bạn đã mở khóa quá nhiều chương hôm nay, vui lòng quay lại vào ngày mai');
+      }
+
+      if (deps.captcha) {
+        if (!captchaToken) throw new AppError(400, 'CAPTCHA_REQUIRED', 'Vui lòng xác minh bạn không phải robot');
+        if (!(await deps.captcha(captchaToken, ip))) {
+          throw new AppError(403, 'CAPTCHA_FAILED', 'Xác minh không thành công, vui lòng thử lại');
+        }
       }
 
       const id = randomUUID();

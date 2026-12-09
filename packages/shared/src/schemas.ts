@@ -104,6 +104,8 @@ export type AdEventBody = Static<typeof AdEventBody>;
 export const CreateUnlockSessionBody = Type.Object({
   storySlug: Type.String({ minLength: 1, maxLength: 200 }),
   chapterNumber: Type.Integer({ minimum: 1 }),
+  /** Token Cloudflare Turnstile; bắt buộc khi server bật TURNSTILE_SECRET_KEY. */
+  captchaToken: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
 });
 export type CreateUnlockSessionBody = Static<typeof CreateUnlockSessionBody>;
 

@@ -9,6 +9,7 @@ import { YoutubeAudio } from '@/components/story/youtube-audio';
 import { displayConfig, getAdProvider } from '@/lib/ads';
 import { api, ClientApiError } from '@/lib/api-client';
 import { useOnline } from '@/lib/use-online';
+import { getCaptchaToken } from '@/lib/turnstile';
 import { readScrollRatio, saveLastChapter, saveScrollRatio } from '@/lib/reading-history';
 import { SettingsPanel } from './settings-panel';
 import { useReaderSettings, WIDTH_PX } from './settings';
@@ -38,6 +39,7 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
   const [justUnlocked, setJustUnlocked] = useState(false);
   const online = useOnline();
   /** Đã xem xong quảng cáo nhưng chưa gửi được kết quả (mất mạng): giữ lại để gửi khi có mạng, không bắt xem lại. */
+  const captchaRef = useRef<HTMLDivElement>(null);
   const pending = useRef<{ sessionId: string; result: 'granted' | 'no_fill'; provider: string } | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const prefetched = useRef(false);
@@ -148,9 +150,19 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
     }
     setPhase('starting');
     try {
+      let captchaToken: string | null = null;
+      if (captchaRef.current) {
+        try {
+          captchaToken = await getCaptchaToken(captchaRef.current);
+        } catch {
+          setPhase('idle');
+          setMessage('Không xác minh được trình duyệt. Tải lại trang rồi thử lại.');
+          return;
+        }
+      }
       const session = await api<UnlockSession>('/unlock-sessions', {
         method: 'POST',
-        body: { storySlug: chapter.storySlug, chapterNumber: chapter.number },
+        body: { storySlug: chapter.storySlug, chapterNumber: chapter.number, ...(captchaToken && { captchaToken }) },
       });
       const provider = getAdProvider();
       const rewardedSlot = slot('reader.unlock');
@@ -268,6 +280,8 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
               >
                 ▶ {!online && phase !== 'offline' ? 'Đang offline' : PHASE_LABEL[phase]}
               </button>
+              {/* Turnstile tự hiện ô xác minh ở đây khi cần (thường không hiện gì) */}
+              <div ref={captchaRef} className="mt-3 flex justify-center empty:hidden" />
               {!online && phase === 'idle' && !message && (
                 <p className="mt-3 text-sm opacity-70" role="status">Bạn đang offline. Kết nối mạng để xem quảng cáo và mở khóa.</p>
               )}
