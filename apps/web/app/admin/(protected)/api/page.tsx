@@ -20,7 +20,10 @@ const ENDPOINTS: { group: string; rows: Row[] }[] = [
   {
     group: 'Quản lý truyện và chương',
     rows: [
-      ['GET', '/admin/stories', 'Token', 'Truyện bạn được quyền sửa'],
+      ['GET', '/admin/stories?q=&view=active&sort=viewCount&page=1', 'Token', 'Truyện bạn được quyền sửa (phân trang, lọc, tìm)'],
+      ['POST', '/admin/stories/:id/duplicate', 'Token', 'Nhân bản truyện kèm chương'],
+      ['DELETE', '/admin/stories/:id', 'Token', 'Đưa vào thùng rác (cần quyền xóa)'],
+      ['POST', '/admin/uploads/chapter', 'Token', 'Upload ảnh đầu chương'],
       ['POST', '/admin/stories', 'Token', 'Tạo truyện'],
       ['PATCH', '/admin/stories/{id}', 'Token', 'Sửa thông tin truyện'],
       ['GET', '/admin/stories/{id}/chapters', 'Token', 'Danh sách chương (cả nháp)'],

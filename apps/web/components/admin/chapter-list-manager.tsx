@@ -70,6 +70,7 @@ export function ChapterListManager({ storyId, initial, canDelete }: { storyId: s
           <tr>
             <th className="w-8 px-2 py-3" aria-label="Kéo để sắp xếp" />
             <th className="px-2 py-3">#</th>
+            <th className="px-2 py-3">Ảnh</th>
             <th className="px-4 py-3">Tiêu đề</th>
             <th className="px-4 py-3">Khóa</th>
             <th className="px-4 py-3">Trạng thái</th>
@@ -100,6 +101,16 @@ export function ChapterListManager({ storyId, initial, canDelete }: { storyId: s
               <td className="cursor-grab px-2 py-2.5 text-center text-stone-400 active:cursor-grabbing" title="Kéo để sắp xếp">⠿</td>
               <td className="px-2 py-2.5 tabular-nums">
                 <span className={c.number !== i + 1 ? 'font-semibold text-amber-700' : 'text-stone-500'}>{String(i + 1).padStart(2, '0')}</span>
+              </td>
+              <td className="px-2 py-2.5">
+                <Link href={`/admin/chuong/${c.id}`} title={c.headerImageUrl ? 'Đổi ảnh đầu chương' : 'Thêm ảnh đầu chương'}>
+                  {c.headerImageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={c.headerImageUrl} alt="" loading="lazy" className="h-9 w-14 rounded-md object-cover ring-1 ring-stone-200" />
+                  ) : (
+                    <span className="grid h-9 w-14 place-items-center rounded-md border border-dashed border-stone-300 text-xs text-stone-400">+ ảnh</span>
+                  )}
+                </Link>
               </td>
               <td className="px-4 py-2.5">
                 <Link href={`/admin/chuong/${c.id}`} className="hover:text-brand-600">{c.title}</Link>

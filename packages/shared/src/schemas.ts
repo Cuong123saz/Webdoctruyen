@@ -70,6 +70,8 @@ const ChapterBase = Type.Object({
   prevNumber: Type.Union([Type.Integer(), Type.Null()]),
   nextNumber: Type.Union([Type.Integer(), Type.Null()]),
   totalChapters: Type.Integer(),
+  /** Ảnh đầu chương, hiện trên tiêu đề kể cả khi chương bị khóa */
+  headerImageUrl: Type.Union([Type.String(), Type.Null()]),
 });
 
 export const UnlockedChapter = Type.Composite([
@@ -159,33 +161,72 @@ export const UpdateAdSlotBody = Type.Partial(
 );
 export type UpdateAdSlotBody = Static<typeof UpdateAdSlotBody>;
 
+/** URL ảnh: link http(s) ngoài hoặc file đã upload qua /admin/uploads/* */
+export const IMAGE_URL_PATTERN = '^(https?://|/api/uploads/)';
+const ImageUrl = Type.Union([Type.String({ maxLength: 2000, pattern: IMAGE_URL_PATTERN }), Type.Null()]);
+
 export const AdminStory = Type.Object({
   id: Type.String(),
   slug: Type.String(),
   title: Type.String(),
   authorName: Type.String(),
+  /** Tài khoản tạo truyện (null với dữ liệu seed cũ) */
+  ownerName: Type.Union([Type.String(), Type.Null()]),
+  coverUrl: Type.Union([Type.String(), Type.Null()]),
+  genres: Type.Array(Type.String()),
   status: StoryStatus,
   publishState: PublishState,
   freeChapterCount: Type.Integer(),
   /** Chỉ đếm chương đã đăng */
   chapterCount: Type.Integer(),
+  viewCount: Type.Integer(),
   sourceUrl: Type.Union([Type.String(), Type.Null()]),
+  publishedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+  /** Khác null = đang trong thùng rác */
+  deletedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+  createdAt: Type.String({ format: 'date-time' }),
   updatedAt: Type.String({ format: 'date-time' }),
 });
 export type AdminStory = Static<typeof AdminStory>;
+
+export const AdminStoryListQuery = Type.Object({
+  /** active: đang hoạt động, trash: thùng rác, all: cả hai */
+  view: Type.Union([Type.Literal('active'), Type.Literal('trash'), Type.Literal('all')], { default: 'active' }),
+  /** Tìm theo tiêu đề hoặc slug, không phân biệt hoa thường */
+  q: Type.Optional(Type.String({ maxLength: 200 })),
+  publishState: Type.Optional(PublishState),
+  status: Type.Optional(StoryStatus),
+  /** Slug thể loại */
+  genre: Type.Optional(Type.String({ maxLength: 120 })),
+  sort: Type.Union(
+    [Type.Literal('updatedAt'), Type.Literal('createdAt'), Type.Literal('publishedAt'), Type.Literal('viewCount'), Type.Literal('title')],
+    { default: 'updatedAt' },
+  ),
+  order: Type.Union([Type.Literal('asc'), Type.Literal('desc')], { default: 'desc' }),
+  page: Type.Integer({ minimum: 1, maximum: 10000, default: 1 }),
+  pageSize: Type.Integer({ minimum: 1, maximum: 100, default: 20 }),
+});
+export type AdminStoryListQuery = Static<typeof AdminStoryListQuery>;
+
+export const AdminStoryPage = Type.Object({
+  items: Type.Array(AdminStory),
+  total: Type.Integer(),
+  page: Type.Integer(),
+  pageSize: Type.Integer(),
+});
+export type AdminStoryPage = Static<typeof AdminStoryPage>;
+
+export const GenreOption = Type.Object({ name: Type.String(), slug: Type.String() });
+export type GenreOption = Static<typeof GenreOption>;
 
 export const AdminStoryDetail = Type.Composite([
   AdminStory,
   Type.Object({
     description: Type.String(),
-    coverUrl: Type.Union([Type.String(), Type.Null()]),
-    genres: Type.Array(Type.String()),
     seoTitle: Type.Union([Type.String(), Type.Null()]),
     seoDescription: Type.Union([Type.String(), Type.Null()]),
     skipIntro: Type.Boolean(),
     youtubeAudioUrl: Type.Union([Type.String(), Type.Null()]),
-    publishedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
-    viewCount: Type.Integer(),
     aliases: Type.Array(Type.String()),
   }),
 ]);
@@ -230,7 +271,7 @@ export const UpdateStoryBody = Type.Partial(
     authorName: Type.String({ minLength: 1, maxLength: 100 }),
     description: Type.String({ maxLength: 5000 }),
     genres: Type.Array(Type.String({ minLength: 1, maxLength: 50 }), { maxItems: 10 }),
-    coverUrl: Type.Union([Type.String({ maxLength: 2000, pattern: '^(https?://|/api/uploads/)' }), Type.Null()]),
+    coverUrl: ImageUrl,
     freeChapterCount: Type.Integer({ minimum: 0, maximum: 100000 }),
     status: StoryStatus,
     publishState: PublishState,
@@ -255,6 +296,7 @@ export const AdminChapter = Type.Object({
   publishState: PublishState,
   locked: Type.Boolean(),
   viewCount: Type.Integer(),
+  headerImageUrl: Type.Union([Type.String(), Type.Null()]),
   updatedAt: Type.String({ format: 'date-time' }),
 });
 export type AdminChapter = Static<typeof AdminChapter>;
@@ -267,6 +309,8 @@ export const UpsertChapterBody = Type.Object({
   contentText: Type.String({ minLength: 1, maxLength: 200000 }),
   lockMode: LockMode,
   publishState: PublishState,
+  /** Ảnh đầu chương. Bỏ trống = giữ nguyên, null = gỡ ảnh. */
+  headerImageUrl: Type.Optional(ImageUrl),
 });
 export type UpsertChapterBody = Static<typeof UpsertChapterBody>;
 
@@ -352,6 +396,7 @@ export const BulkChapterItem = Type.Object({
   title: Type.String({ minLength: 1, maxLength: 300 }),
   contentText: Type.String({ minLength: 1, maxLength: 200000 }),
   lockMode: Type.Optional(LockMode),
+  headerImageUrl: Type.Optional(ImageUrl),
 });
 export const BulkChaptersBody = Type.Object({
   chapters: Type.Array(BulkChapterItem, { minItems: 1, maxItems: 500 }),

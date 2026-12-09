@@ -240,6 +240,16 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
           <AdSlot slot={slot('reader.top')} className="mb-8" />
 
           <header className="mb-8 text-center">
+            {chapter.headerImageUrl && (
+              // URL đã validate ở API (http/https hoặc file upload). Không dùng next/image vì ảnh có thể ở domain ngoài.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={chapter.headerImageUrl}
+                alt={`Ảnh chương ${chapter.number}`}
+                className="mb-6 max-h-[420px] w-full rounded-xl object-cover"
+                fetchPriority="high"
+              />
+            )}
             <p className="text-sm opacity-60">{chapter.storyTitle}</p>
             <h1 className="mt-1 text-2xl font-bold md:text-3xl" style={{ fontFamily: textStyle.fontFamily }}>
               Chương {chapter.number}: {chapter.title}

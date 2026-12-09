@@ -29,6 +29,12 @@ export default async function AdminStoryPage({ params }: { params: Promise<{ id:
         <Link href={`/truyen/${story.slug}`} target="_blank" className="rounded-lg border border-stone-300 px-3 py-2 text-sm hover:bg-stone-100">Xem trên web ↗</Link>
       </header>
 
+      {story.deletedAt && (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          Truyện đang trong thùng rác nên không hiện trên web. Khôi phục ở tab Thùng rác của danh sách truyện.
+        </p>
+      )}
+
       <StoryEditor story={story} canPublish={can(me?.role, 'stories:publish')} siteUrl={SITE} />
 
       <section className="space-y-3">
