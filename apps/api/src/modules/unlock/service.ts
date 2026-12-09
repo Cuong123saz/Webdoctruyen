@@ -4,9 +4,10 @@ import type { PrismaClient } from '@doc-truyen/db';
 import type { Redis } from 'ioredis';
 import type { Env } from '../../config/env.ts';
 import { AppError } from '../../lib/errors.ts';
+import { vnDateKey } from '../../lib/time.ts';
 import type { Viewer } from '../../plugins/viewer.ts';
 import type { AdsService } from '../ads/service.ts';
-import type { ChaptersService } from '../chapters/service.ts';
+import { pageUnlockKey, type ChaptersService } from '../chapters/service.ts';
 
 const SESSION_TTL_SECONDS = 300;
 /** Cho phép lệch đồng hồ/mạng nhỏ giữa lúc quảng cáo kết thúc và lúc request tới server. */
@@ -23,11 +24,26 @@ interface StoredSession {
 
 const sessionKey = (id: string): string => `unlock:sess:${id}`;
 const rateKey = (viewer: Viewer, hour: number): string => `unlock:rl:${viewer.user?.id ?? viewer.anonId}:${hour}`;
+const ipRateKey = (ip: string, hour: number): string => `unlock:rl:ip:${ip}:${hour}`;
+/** no_fill đếm theo cả người xem lẫn IP: đổi cookie không lấy được hạn mức mới. */
+const noFillKeys = (viewer: Viewer, ip: string, day: string): string[] => [
+  `unlock:nofill:${viewer.user?.id ?? viewer.anonId}:${day}`,
+  `unlock:nofill:ip:${ip}:${day}`,
+];
 
 interface Deps {
   prisma: PrismaClient;
   redis: Redis;
-  env: Pick<Env, 'UNLOCK_TTL_HOURS' | 'UNLOCK_MIN_AD_SECONDS' | 'UNLOCK_MAX_PER_HOUR'>;
+  env: Pick<
+    Env,
+    | 'UNLOCK_TTL_HOURS'
+    | 'UNLOCK_MIN_AD_SECONDS'
+    | 'UNLOCK_MAX_PER_HOUR'
+    | 'UNLOCK_MAX_PER_HOUR_PER_IP'
+    | 'UNLOCK_NO_FILL_PER_DAY'
+    | 'UNLOCK_NO_FILL_TTL_HOURS'
+    | 'UNLOCK_ALLOWED_PROVIDERS'
+  >;
   chapters: ChaptersService;
   ads: AdsService;
   now?: () => number;
@@ -43,18 +59,24 @@ interface Deps {
  */
 export function createUnlockService(deps: Deps) {
   const now = deps.now ?? Date.now;
+  const allowedProviders = new Set(deps.env.UNLOCK_ALLOWED_PROVIDERS.split(',').map((p) => p.trim()).filter(Boolean));
+
+  /** INCR + EXPIRE nguyên tử, trả về giá trị sau khi tăng. */
+  async function bump(key: string, ttlSeconds: number): Promise<number> {
+    const res = await deps.redis.multi().incr(key).expire(key, ttlSeconds).exec();
+    return Number(res?.[0]?.[1] ?? 0);
+  }
 
   return {
-    async start(storySlug: string, chapterNumber: number, viewer: Viewer) {
+    async start(storySlug: string, chapterNumber: number, viewer: Viewer, ip: string) {
       const chapter = await deps.chapters.loadChapter(storySlug, chapterNumber);
       if (!deps.chapters.isLocked(chapter)) {
         throw new AppError(409, 'CHAPTER_NOT_LOCKED', 'Chương này đang miễn phí, không cần mở khóa');
       }
 
       const hour = Math.floor(now() / 3_600_000);
-      const rk = rateKey(viewer, hour);
-      const [[, count] = [null, 0]] = (await deps.redis.multi().incr(rk).expire(rk, 3600).exec()) ?? [];
-      if (Number(count) > deps.env.UNLOCK_MAX_PER_HOUR) {
+      const [perViewer, perIp] = await Promise.all([bump(rateKey(viewer, hour), 3600), bump(ipRateKey(ip, hour), 3600)]);
+      if (perViewer > deps.env.UNLOCK_MAX_PER_HOUR || perIp > deps.env.UNLOCK_MAX_PER_HOUR_PER_IP) {
         throw new AppError(429, 'UNLOCK_RATE_LIMITED', 'Bạn đã mở khóa quá nhiều chương trong một giờ, vui lòng thử lại sau');
       }
 
@@ -76,7 +98,11 @@ export function createUnlockService(deps: Deps) {
       result: 'granted' | 'no_fill',
       provider: string,
       viewer: Viewer,
+      ip: string,
     ): Promise<ChapterView> {
+      if (!allowedProviders.has(provider)) {
+        throw new AppError(400, 'PROVIDER_NOT_ALLOWED', 'Nguồn quảng cáo không hợp lệ');
+      }
       // GETDEL: mỗi phiên chỉ dùng được một lần, kể cả khi hai request tới cùng lúc.
       const raw = await deps.redis.getdel(sessionKey(sessionId));
       if (!raw) throw new AppError(410, 'UNLOCK_SESSION_EXPIRED', 'Phiên mở khóa đã hết hạn, vui lòng thử lại');
@@ -90,18 +116,38 @@ export function createUnlockService(deps: Deps) {
         throw new AppError(400, 'AD_NOT_FINISHED', 'Quảng cáo chưa xem xong');
       }
 
+      // no_fill do trình duyệt tự báo, server không kiểm chứng được: giới hạn số lần/ngày và cho hạn ngắn.
+      // Hết hạn mức thì người đọc phải chờ có quảng cáo, không mở miễn phí mãi được.
+      if (result === 'no_fill') {
+        const day = vnDateKey(new Date(now()));
+        const counts = await Promise.all(noFillKeys(viewer, ip, day).map((k) => bump(k, 86_400)));
+        // IP được hạn mức rộng hơn (x10) vì nhiều người có thể chung một IP
+        if (counts[0]! > deps.env.UNLOCK_NO_FILL_PER_DAY || counts[1]! > deps.env.UNLOCK_NO_FILL_PER_DAY * 10) {
+          throw new AppError(429, 'NO_FILL_LIMIT', 'Hiện chưa có quảng cáo để mở khóa. Vui lòng thử lại sau ít phút.');
+        }
+      }
+      await deps.ads.recordUnlock(result);
+
+      if (deps.chapters.unlockMode === 'page') {
+        // Không lưu quyền đọc: nội dung chỉ đi kèm response này. Tải lại trang = khóa lại.
+        // Dấu ngắn hạn chỉ để track-view tính được lượt xem của lần đọc này.
+        const who = viewer.user?.id ?? viewer.anonId;
+        await deps.redis.set(pageUnlockKey(session.chapterId, who), '1', 'EX', 1800);
+        return deps.chapters.unlockedView(session.storySlug, session.chapterNumber, session.chapterId, null);
+      }
+
+      const ttlHours = result === 'no_fill' ? deps.env.UNLOCK_NO_FILL_TTL_HOURS : deps.env.UNLOCK_TTL_HOURS;
+      const expiresAt = new Date(now() + ttlHours * 3_600_000);
       await deps.prisma.chapterUnlock.create({
         data: {
           chapterId: session.chapterId,
           anonId: viewer.anonId,
           userId: viewer.user?.id ?? null,
-          provider,
-          expiresAt: new Date(now() + deps.env.UNLOCK_TTL_HOURS * 3_600_000),
+          provider: result === 'no_fill' ? `${provider}:no_fill` : provider,
+          expiresAt,
         },
       });
-      await deps.ads.recordUnlock(result);
-
-      return deps.chapters.view(session.storySlug, session.chapterNumber, viewer);
+      return deps.chapters.unlockedView(session.storySlug, session.chapterNumber, session.chapterId, expiresAt);
     },
   };
 }

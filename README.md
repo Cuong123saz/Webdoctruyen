@@ -13,7 +13,7 @@ Website đọc truyện chữ có module quảng cáo độc lập và **mở kh
 | Chi tiết truyện | Thông tin, danh sách chương có đánh dấu chương khóa, nút "Đọc tiếp" theo lịch sử, JSON-LD |
 | Trang đọc | Đổi màu nền (sáng/giấy/tối), phông, cỡ chữ, giãn dòng, độ rộng cột; nhớ vị trí cuộn; tải trước chương sau ở 70%; phím ← →; thanh công cụ tự ẩn khi cuộn |
 | Quảng cáo | 6 vị trí: đầu trang, giữa chương, cuối chương, bên cạnh (desktop), trang chủ, có thưởng. Giữ sẵn chiều cao để chữ không nhảy, đếm hiển thị/nhấp |
-| Mở khóa chương | Chương sau `freeChapterCount` bị khóa. Xem quảng cáo có thưởng → server xác minh phiên → mở 24 giờ, nội dung hiện tại chỗ |
+| Mở khóa chương | Chương sau `freeChapterCount` bị khóa. Xem quảng cáo có thưởng → server xác minh phiên → nội dung hiện tại chỗ, không tải lại trang. Mặc định chỉ mở cho lượt xem đó, tải lại là khóa lại |
 | Quản trị (`/admin`) | Bật/tắt từng vị trí, chọn thiết bị, sửa nhà tài trợ/nút; thống kê trong ngày; tạo truyện; soạn/sửa chương có xem trước và tự lưu nháp |
 | Phân quyền | 4 vai trò Quản trị viên / Biên tập viên / Tác giả / Độc giả, kiểm tra ở API cho từng route. Tác giả chỉ thấy truyện của mình (truyện người khác trả 404). Trang **Người dùng và vai trò** có bảng quyền và đổi vai trò, có hiệu lực ngay |
 | Google Analytics | Trang **Cài đặt**: chỉ nhập Measurement ID `G-XXXX`, hệ thống tự sinh gtag. Không có ô dán script tùy ý (chống XSS) |
@@ -86,13 +86,20 @@ Trình duyệt chỉ gọi `/api/*` cùng domain, Next chuyển tiếp sang Fast
 
 ## Luồng mở khóa chương
 
-1. `GET /stories/:slug/chapters/:n` — chương khóa chỉ trả `preview` (3 đoạn), không bao giờ trả toàn bộ.
-2. `POST /unlock-sessions` — server tạo phiên trong Redis (TTL 5 phút), ghi thời điểm bắt đầu, rate limit 30 lần/giờ mỗi người xem.
+1. `GET /stories/:slug/chapters/:n` — chương khóa chỉ trả `preview`: tối đa 3 đoạn và không quá 30% chương (trần 600 ký tự), nên chương ngắn hay chương một khối cũng không lộ hết.
+2. `POST /unlock-sessions` — server tạo phiên trong Redis (TTL 5 phút), ghi thời điểm bắt đầu. Rate limit 30 lần/giờ mỗi người xem và `UNLOCK_MAX_PER_HOUR_PER_IP` mỗi IP.
 3. Web hiển thị quảng cáo có thưởng qua `AdProvider` (`apps/web/lib/ads`).
-4. `POST /unlock-sessions/:id/complete` — `GETDEL` phiên (dùng một lần), kiểm tra đúng người xem và đủ thời gian tối thiểu, ghi `ChapterUnlock` hạn 24 giờ.
-5. Không có quảng cáo (`no_fill`) → vẫn mở khóa, để người đọc không bị kẹt.
+4. `POST /unlock-sessions/:id/complete` — chỉ nhận provider trong `UNLOCK_ALLOWED_PROVIDERS`, `GETDEL` phiên (dùng một lần), kiểm tra đúng người xem và đủ thời gian tối thiểu, rồi trả luôn nội dung chương.
+5. Không có quảng cáo (`no_fill`) → vẫn mở khóa, nhưng chỉ `UNLOCK_NO_FILL_PER_DAY` lần mỗi ngày (theo người xem và theo IP). Quá hạn mức trả 429 `NO_FILL_LIMIT`.
 
-Giới hạn đã biết: trên web, sự kiện nhận thưởng xảy ra ở trình duyệt nên người rành kỹ thuật có thể gọi giả bước 4. Rate limit và thời gian tối thiểu giới hạn thiệt hại; không chặn tuyệt đối được.
+**Hai chế độ (`UNLOCK_MODE`):**
+
+- `page` (mặc định): không lưu quyền đọc. Nội dung chỉ nằm trong phản hồi của bước 4, tải lại trang là chương khóa lại. Redis giữ một dấu 30 phút chỉ để tính lượt xem.
+- `duration`: ghi `ChapterUnlock` hạn `UNLOCK_TTL_HOURS` giờ (no_fill chỉ `UNLOCK_NO_FILL_TTL_HOURS` giờ).
+
+**Mất mạng:** nút mở khóa bị tắt và báo "Bạn đang offline". Nếu xem xong quảng cáo rồi mới mất mạng, web giữ kết quả và tự gửi khi có mạng lại (phiên còn 5 phút), người đọc không phải xem lại. Không bước nào tải lại trang.
+
+Giới hạn đã biết: trên web, sự kiện nhận thưởng xảy ra ở trình duyệt nên người rành kỹ thuật có thể gọi giả bước 4. Google Ad Manager cho web không có xác minh phía server (SSV), SSV chỉ có với AdMob trong app. Rate limit, hạn mức no_fill và thời gian tối thiểu giới hạn thiệt hại; không chặn tuyệt đối được.
 
 ## Dữ liệu khi dự án lớn dần
 

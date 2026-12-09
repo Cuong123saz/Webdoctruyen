@@ -10,7 +10,7 @@ import { createCloneService } from './service.ts';
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse };
 
 export const cloneRoutes: FastifyPluginAsyncTypebox<{ startWorker: boolean }> = async (app, opts) => {
-  const admin = createAdminService(app.prisma, createAdsService(app.prisma, app.redis), createChaptersService(app.prisma, app.redis));
+  const admin = createAdminService(app.prisma, createAdsService(app.prisma, app.redis), createChaptersService(app.prisma, app.redis, { unlockMode: app.config.UNLOCK_MODE }));
   const clone = createCloneService(app, admin);
   if (opts.startWorker) clone.startWorker();
   app.addHook('onClose', () => clone.close());

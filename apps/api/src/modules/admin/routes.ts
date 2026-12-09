@@ -44,7 +44,7 @@ export function actorOf(request: FastifyRequest): SessionUser {
  */
 export const adminRoutes: FastifyPluginAsyncTypebox = async (app) => {
   const ads = createAdsService(app.prisma, app.redis);
-  const service = createAdminService(app.prisma, ads, createChaptersService(app.prisma, app.redis));
+  const service = createAdminService(app.prisma, ads, createChaptersService(app.prisma, app.redis, { unlockMode: app.config.UNLOCK_MODE }));
   const need = app.requirePermission;
 
   /* ---------- Quảng cáo ---------- */

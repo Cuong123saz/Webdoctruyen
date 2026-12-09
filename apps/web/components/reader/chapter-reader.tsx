@@ -8,11 +8,20 @@ import { AdSlot } from '@/components/ad-slot';
 import { YoutubeAudio } from '@/components/story/youtube-audio';
 import { displayConfig, getAdProvider } from '@/lib/ads';
 import { api, ClientApiError } from '@/lib/api-client';
+import { useOnline } from '@/lib/use-online';
 import { readScrollRatio, saveLastChapter, saveScrollRatio } from '@/lib/reading-history';
 import { SettingsPanel } from './settings-panel';
 import { useReaderSettings, WIDTH_PX } from './settings';
 
-type UnlockPhase = 'idle' | 'starting' | 'watching' | 'verifying';
+type UnlockPhase = 'idle' | 'starting' | 'watching' | 'verifying' | 'offline';
+
+const PHASE_LABEL: Record<UnlockPhase, string> = {
+  idle: 'Xem quảng cáo để đọc tiếp',
+  starting: 'Đang tải quảng cáo…',
+  watching: 'Đang tải quảng cáo…',
+  verifying: 'Đang mở khóa…',
+  offline: 'Chờ có mạng để mở khóa…',
+};
 
 const PREFETCH_AT = 0.7;
 const MID_AD_DEFAULT_AFTER = 6;
@@ -27,6 +36,9 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
   const [phase, setPhase] = useState<UnlockPhase>('idle');
   const [message, setMessage] = useState<string | null>(null);
   const [justUnlocked, setJustUnlocked] = useState(false);
+  const online = useOnline();
+  /** Đã xem xong quảng cáo nhưng chưa gửi được kết quả (mất mạng): giữ lại để gửi khi có mạng, không bắt xem lại. */
+  const pending = useRef<{ sessionId: string; result: 'granted' | 'no_fill'; provider: string } | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const prefetched = useRef(false);
 
@@ -95,8 +107,45 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
     return () => window.removeEventListener('keydown', onKey);
   }, [prevHref, nextHref, router]);
 
+  const isNetworkError = (err: unknown) => !(err instanceof ClientApiError);
+
+  /** Gửi kết quả quảng cáo. Nội dung chương hiện ra tại chỗ, không tải lại trang. */
+  async function complete(): Promise<void> {
+    const p = pending.current;
+    if (!p) return;
+    setPhase('verifying');
+    try {
+      const view = await api<ChapterView>(`/unlock-sessions/${p.sessionId}/complete`, {
+        method: 'POST',
+        body: { result: p.result, provider: p.provider },
+      });
+      pending.current = null;
+      setChapter(view);
+      setJustUnlocked(true);
+      setMessage(null);
+      setPhase('idle');
+      requestAnimationFrame(() =>
+        contentRef.current?.querySelector('p:nth-of-type(4)')?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+      );
+    } catch (err) {
+      if (isNetworkError(err)) {
+        // Phiên còn hạn 5 phút trên server: có mạng lại sẽ tự gửi, người đọc không phải xem lại quảng cáo.
+        setPhase('offline');
+        setMessage('Mất kết nối. Chương sẽ tự mở khi có mạng lại, bạn không cần xem lại quảng cáo.');
+        return;
+      }
+      pending.current = null;
+      setPhase('idle');
+      setMessage(err instanceof ClientApiError ? err.message : 'Không mở khóa được, vui lòng thử lại.');
+    }
+  }
+
   async function unlock(): Promise<void> {
     setMessage(null);
+    if (!navigator.onLine) {
+      setMessage('Bạn đang offline. Kết nối mạng để xem quảng cáo và mở khóa.');
+      return;
+    }
     setPhase('starting');
     try {
       const session = await api<UnlockSession>('/unlock-sessions', {
@@ -112,23 +161,32 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
         setMessage('Bạn cần xem hết quảng cáo để mở khóa chương này.');
         return;
       }
-      setPhase('verifying');
-      const view = await api<ChapterView>(`/unlock-sessions/${session.sessionId}/complete`, {
-        method: 'POST',
-        body: { result: result.status, provider: provider.name },
-      });
-      setChapter(view);
-      setJustUnlocked(true);
-      setPhase('idle');
-      // Nội dung hiện ra tại chỗ, cuộn nhẹ tới đoạn đầu tiên chưa đọc.
-      requestAnimationFrame(() =>
-        contentRef.current?.querySelector('p:nth-of-type(4)')?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
-      );
+      // Mất mạng lúc đang tải quảng cáo thì provider báo no_fill: không coi đó là "hết quảng cáo".
+      if (result.status === 'no_fill' && !navigator.onLine) {
+        setPhase('idle');
+        setMessage('Bạn đang offline. Kết nối mạng để xem quảng cáo và mở khóa.');
+        return;
+      }
+      pending.current = { sessionId: session.sessionId, result: result.status, provider: provider.name };
+      await complete();
     } catch (err) {
       setPhase('idle');
-      setMessage(err instanceof ClientApiError ? err.message : 'Không mở khóa được, vui lòng thử lại.');
+      setMessage(
+        isNetworkError(err)
+          ? 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.'
+          : err instanceof ClientApiError
+            ? err.message
+            : 'Không mở khóa được, vui lòng thử lại.',
+      );
     }
   }
+
+  // Có mạng lại: gửi nốt kết quả quảng cáo đang chờ.
+  useEffect(() => {
+    if (online && phase === 'offline' && pending.current) void complete();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online, phase]);
+
 
   const midSlot = slot('reader.mid');
   const midAfter = midSlot ? (displayConfig(midSlot).afterParagraph ?? MID_AD_DEFAULT_AFTER) : Infinity;
@@ -178,7 +236,9 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
             <YoutubeAudio url={chapter.storyAudioUrl} className="mx-auto mt-4 max-w-md text-left" />
             {justUnlocked && (
               <p className="mt-3 inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800">
-                Đã mở khóa chương này trong 24 giờ
+                {!chapter.locked && chapter.unlockedUntil
+                  ? `Đã mở khóa đến ${new Date(chapter.unlockedUntil).toLocaleString('vi-VN')}`
+                  : 'Đã mở khóa cho lượt đọc này. Tải lại trang sẽ cần xem quảng cáo lại.'}
               </p>
             )}
           </header>
@@ -198,16 +258,19 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
               <p className="text-3xl" aria-hidden>🔒</p>
               <h2 className="mt-2 text-lg font-bold">Chương này cần mở khóa</h2>
               <p className="mx-auto mt-1 max-w-sm text-sm opacity-70">
-                Xem một quảng cáo ngắn để đọc trọn chương trong 24 giờ. Quảng cáo giúp tác giả tiếp tục sáng tác.
+                Xem một quảng cáo ngắn để đọc trọn chương. Quảng cáo giúp tác giả tiếp tục sáng tác.
               </p>
               <button
                 type="button"
                 onClick={() => void unlock()}
-                disabled={phase !== 'idle'}
+                disabled={phase !== 'idle' || !online}
                 className="mt-5 inline-flex items-center gap-2 rounded-xl bg-brand-600 px-6 py-3 font-semibold text-white shadow hover:bg-brand-700 disabled:opacity-60"
               >
-                ▶ {phase === 'idle' ? 'Xem quảng cáo để đọc tiếp' : phase === 'verifying' ? 'Đang mở khóa…' : 'Đang tải quảng cáo…'}
+                ▶ {!online && phase !== 'offline' ? 'Đang offline' : PHASE_LABEL[phase]}
               </button>
+              {!online && phase === 'idle' && !message && (
+                <p className="mt-3 text-sm opacity-70" role="status">Bạn đang offline. Kết nối mạng để xem quảng cáo và mở khóa.</p>
+              )}
               {message && <p className="mt-3 text-sm text-red-600" role="alert">{message}</p>}
             </section>
           )}

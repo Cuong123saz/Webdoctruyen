@@ -10,7 +10,7 @@ export const unlockRoutes: FastifyPluginAsyncTypebox = async (app) => {
     prisma: app.prisma,
     redis: app.redis,
     env: app.config,
-    chapters: createChaptersService(app.prisma, app.redis),
+    chapters: createChaptersService(app.prisma, app.redis, { unlockMode: app.config.UNLOCK_MODE }),
     ads: createAdsService(app.prisma, app.redis),
   });
 
@@ -23,7 +23,7 @@ export const unlockRoutes: FastifyPluginAsyncTypebox = async (app) => {
       schema: { tags: ['unlock'], body: CreateUnlockSessionBody, response: { 201: UnlockSession, ...errors } },
     },
     async (request, reply) => {
-      const session = await service.start(request.body.storySlug, request.body.chapterNumber, request.viewer);
+      const session = await service.start(request.body.storySlug, request.body.chapterNumber, request.viewer, request.ip);
       return reply.status(201).send(session);
     },
   );
@@ -37,12 +37,12 @@ export const unlockRoutes: FastifyPluginAsyncTypebox = async (app) => {
         params: Type.Object({ sessionId: Type.String({ format: 'uuid' }) }),
         body: Type.Composite([
           CompleteUnlockBody,
-          Type.Object({ provider: Type.Union([Type.Literal('mock'), Type.Literal('gpt')], { default: 'mock' }) }),
+          Type.Object({ provider: Type.String({ maxLength: 20, default: 'mock' }) }),
         ]),
         response: { 200: ChapterView, ...errors },
       },
     },
     async (request) =>
-      service.complete(request.params.sessionId, request.body.result, request.body.provider, request.viewer),
+      service.complete(request.params.sessionId, request.body.result, request.body.provider, request.viewer, request.ip),
   );
 };

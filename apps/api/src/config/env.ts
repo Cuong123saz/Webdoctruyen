@@ -11,9 +11,18 @@ const EnvSchema = Type.Object({
   API_HOST: Type.String({ default: '0.0.0.0' }),
   COOKIE_SECRET: Type.String({ minLength: 32 }),
   WEB_ORIGIN: Type.String({ default: 'http://localhost:3000' }),
+  /** page: tải lại trang là khóa lại (mặc định). duration: giữ mở khóa UNLOCK_TTL_HOURS giờ. */
+  UNLOCK_MODE: Type.Union([Type.Literal('page'), Type.Literal('duration')], { default: 'page' }),
   UNLOCK_TTL_HOURS: Type.Integer({ minimum: 1, default: 24 }),
   UNLOCK_MIN_AD_SECONDS: Type.Integer({ minimum: 0, default: 5 }),
   UNLOCK_MAX_PER_HOUR: Type.Integer({ minimum: 1, default: 30 }),
+  /** Chặn đổi cookie để lấy hạn mức mới. Rộng hơn mức theo người vì nhiều người có thể chung IP (wifi, 4G NAT). */
+  UNLOCK_MAX_PER_HOUR_PER_IP: Type.Integer({ minimum: 1, default: 120 }),
+  /** Số lần mở khóa "không có quảng cáo" mỗi người mỗi ngày. Kết quả no_fill do trình duyệt tự báo nên phải có trần. */
+  UNLOCK_NO_FILL_PER_DAY: Type.Integer({ minimum: 0, default: 3 }),
+  UNLOCK_NO_FILL_TTL_HOURS: Type.Integer({ minimum: 1, default: 1 }),
+  /** Provider được chấp nhận, cách nhau dấu phẩy. Production: chỉ "gpt". */
+  UNLOCK_ALLOWED_PROVIDERS: Type.String({ default: 'mock,gpt' }),
   LOG_LEVEL: Type.String({ default: 'info' }),
   VIEW_COOLDOWN_SECONDS: Type.Integer({ minimum: 1, default: 1800 }),
   /** Chỉ bật trong test: cho phép clone từ địa chỉ nội bộ (localhost). Production luôn false. */

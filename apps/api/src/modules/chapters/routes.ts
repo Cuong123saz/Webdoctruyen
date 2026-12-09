@@ -4,7 +4,7 @@ import { ChapterView, ErrorResponse, StoryToc, TocQuery, TrackViewResult } from 
 import { createChaptersService } from './service.ts';
 
 export const chaptersRoutes: FastifyPluginAsyncTypebox = async (app) => {
-  const service = createChaptersService(app.prisma, app.redis);
+  const service = createChaptersService(app.prisma, app.redis, { unlockMode: app.config.UNLOCK_MODE });
 
   app.get(
     '/stories/:slug/chapters/:number',

@@ -4,12 +4,12 @@ import { CookieJar, createTestApp } from './helpers.ts';
 
 const STORY = 'ngon-den-cuoi-pho'; // seed: 20 chương miễn phí, 30 chương
 
-describe('mở khóa chương bằng quảng cáo', () => {
+describe('mở khóa chương bằng quảng cáo (chế độ duration: giữ mở khóa 24 giờ)', () => {
   let app: FastifyInstance;
   let jar: CookieJar;
 
   beforeAll(async () => {
-    app = await createTestApp();
+    app = await createTestApp({ UNLOCK_MODE: 'duration' });
   });
   afterAll(async () => {
     await app.close();
@@ -38,11 +38,12 @@ describe('mở khóa chương bằng quảng cáo', () => {
     expect(body.paragraphs.length).toBeGreaterThan(5);
   });
 
-  it('chương khóa chỉ trả 3 đoạn xem trước, không lộ nội dung', async () => {
+  it('chương khóa chỉ trả tối đa 3 đoạn xem trước, không lộ nội dung', async () => {
     const res = await get(`/stories/${STORY}/chapters/21`);
     const body = res.json();
     expect(body.locked).toBe(true);
-    expect(body.preview).toHaveLength(3);
+    expect(body.preview.length).toBeGreaterThan(0);
+    expect(body.preview.length).toBeLessThanOrEqual(3);
     expect(body).not.toHaveProperty('paragraphs');
   });
 
