@@ -11,6 +11,17 @@ const EnvSchema = Type.Object({
   API_HOST: Type.String({ default: '0.0.0.0' }),
   COOKIE_SECRET: Type.String({ minLength: 32 }),
   WEB_ORIGIN: Type.String({ default: 'http://localhost:3000' }),
+  /**
+   * Proxy nào được tin để đọc X-Forwarded-For (request.ip dùng cho rate limit).
+   * - "loopback" (mặc định): Next.js chạy cùng máy, gọi API qua 127.0.0.1.
+   * - Danh sách IP/CIDR, vd "10.0.0.0/8,172.16.0.0/12" khi Next/nginx ở container khác.
+   * - Số nguyên N: tin đúng N hop gần nhất.
+   * - "false": không tin header nào.
+   * KHÔNG BAO GIỜ dùng "true": ai cũng gửi X-Forwarded-For giả để đổi IP và lách rate limit.
+   */
+  TRUST_PROXY: Type.String({ default: 'loopback' }),
+  /** Swagger /docs và /openapi.json. Mặc định: bật khi dev/test, tắt ở production. */
+  DOCS_ENABLED: Type.Optional(Type.Boolean()),
   /** page: tải lại trang là khóa lại (mặc định). duration: giữ mở khóa UNLOCK_TTL_HOURS giờ. */
   UNLOCK_MODE: Type.Union([Type.Literal('page'), Type.Literal('duration')], { default: 'page' }),
   UNLOCK_TTL_HOURS: Type.Integer({ minimum: 1, default: 24 }),
@@ -18,10 +29,17 @@ const EnvSchema = Type.Object({
   UNLOCK_MAX_PER_HOUR: Type.Integer({ minimum: 1, default: 30 }),
   /** Chặn đổi cookie để lấy hạn mức mới. Rộng hơn mức theo người vì nhiều người có thể chung IP (wifi, 4G NAT). */
   UNLOCK_MAX_PER_HOUR_PER_IP: Type.Integer({ minimum: 1, default: 120 }),
+  /** Trần theo ngày (giờ VN) mỗi người xem: bot chạy đều tay vẫn không cào hết truyện trong một ngày. */
+  UNLOCK_MAX_PER_DAY: Type.Integer({ minimum: 1, default: 150 }),
+  /**
+   * Secret Cloudflare Turnstile. Có giá trị thì POST /unlock/sessions bắt buộc captchaToken và
+   * server xác minh với Cloudflare. Đây là phần kiểm chứng phía server duy nhất làm được cho quảng cáo web.
+   */
+  TURNSTILE_SECRET_KEY: Type.String({ default: '' }),
   /** Số lần mở khóa "không có quảng cáo" mỗi người mỗi ngày. Kết quả no_fill do trình duyệt tự báo nên phải có trần. */
   UNLOCK_NO_FILL_PER_DAY: Type.Integer({ minimum: 0, default: 3 }),
   UNLOCK_NO_FILL_TTL_HOURS: Type.Integer({ minimum: 1, default: 1 }),
-  /** Provider được chấp nhận, cách nhau dấu phẩy. Production: chỉ "gpt". */
+  /** Provider được chấp nhận, cách nhau dấu phẩy. Production cấm "mock" (xem assertProductionSafe). */
   UNLOCK_ALLOWED_PROVIDERS: Type.String({ default: 'mock,gpt' }),
   LOG_LEVEL: Type.String({ default: 'info' }),
   VIEW_COOLDOWN_SECONDS: Type.Integer({ minimum: 1, default: 1800 }),
@@ -45,6 +63,39 @@ const EnvSchema = Type.Object({
 
 export type Env = Static<typeof EnvSchema>;
 
+/** Giá trị cho option trustProxy của Fastify. */
+export type TrustProxy = boolean | string | ((address: string, hop: number) => boolean);
+
+export function parseTrustProxy(raw: string): TrustProxy {
+  const v = raw.trim().toLowerCase();
+  if (v === '' || v === 'false') return false;
+  if (v === 'true') throw new Error('TRUST_PROXY=true tin mọi X-Forwarded-For, ai cũng giả được IP. Dùng "loopback", danh sách IP/CIDR hoặc số hop.');
+  if (/^\d+$/.test(v)) {
+    const hops = Number(v);
+    // Giống cách Fastify hiểu số nguyên: tin đúng N hop gần nhất tính từ server.
+    return (_address, hop) => hop < hops;
+  }
+  return raw.trim();
+}
+
+export const docsEnabled = (env: Pick<Env, 'NODE_ENV' | 'DOCS_ENABLED'>): boolean => env.DOCS_ENABLED ?? env.NODE_ENV !== 'production';
+
+/**
+ * Cấu hình nguy hiểm thì không cho production khởi động.
+ * Fail fast lúc boot rẻ hơn nhiều so với phát hiện ra khi đã bị khai thác.
+ */
+export function assertProductionSafe(env: Env): void {
+  parseTrustProxy(env.TRUST_PROXY);
+  if (env.NODE_ENV !== 'production') return;
+  const problems: string[] = [];
+  const providers = env.UNLOCK_ALLOWED_PROVIDERS.split(',').map((p) => p.trim());
+  if (providers.includes('mock')) problems.push('UNLOCK_ALLOWED_PROVIDERS chứa "mock": ai cũng tự báo "đã xem quảng cáo" được. Đặt UNLOCK_ALLOWED_PROVIDERS=gpt');
+  if (env.CLONE_ALLOW_PRIVATE_HOSTS) problems.push('CLONE_ALLOW_PRIVATE_HOSTS=true mở đường SSRF vào mạng nội bộ');
+  if (/change-me/i.test(env.COOKIE_SECRET)) problems.push('COOKIE_SECRET còn là giá trị mẫu trong .env.example');
+  if (env.UNLOCK_MIN_AD_SECONDS < 5) problems.push('UNLOCK_MIN_AD_SECONDS < 5: quảng cáo có thưởng không thể xong nhanh như vậy');
+  if (problems.length) throw new Error(`Cấu hình không an toàn cho production:\n- ${problems.join('\n- ')}`);
+}
+
 /** Đọc và kiểm tra biến môi trường. Sai hoặc thiếu thì dừng ngay, không chạy tiếp. */
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const raw = Value.Convert(EnvSchema, Value.Default(EnvSchema, { ...source }));
@@ -53,5 +104,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     const errors = [...Value.Errors(EnvSchema, cleaned)].map((e) => `${e.path}: ${e.message}`);
     throw new Error(`Biến môi trường không hợp lệ:\n${errors.join('\n')}`);
   }
+  assertProductionSafe(cleaned);
   return cleaned;
 }

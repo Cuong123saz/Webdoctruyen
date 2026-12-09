@@ -9,6 +9,15 @@ import { createPrismaClient, renderChapter, type Prisma } from '../src/index.ts'
 
 config({ path: resolve(import.meta.dirname, '../../../.env'), quiet: true });
 
+// Seed XÓA toàn bộ truyện/chương rồi tạo tài khoản mật khẩu yếu (admin12345).
+// Chạy nhầm trên production = mất dữ liệu + cửa hậu admin. Chặn cứng, không có cờ vượt qua.
+// Tạo admin cho production: pnpm --filter @doc-truyen/db create-admin
+if (process.env.NODE_ENV === 'production') {
+  console.error('Từ chối chạy seed khi NODE_ENV=production (seed xóa dữ liệu và tạo tài khoản demo mật khẩu yếu).');
+  console.error('Tạo tài khoản quản trị: ADMIN_EMAIL=... ADMIN_PASSWORD=... pnpm --filter @doc-truyen/db create-admin');
+  process.exit(1);
+}
+
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('DATABASE_URL chưa được cấu hình');
 const prisma = createPrismaClient(url);

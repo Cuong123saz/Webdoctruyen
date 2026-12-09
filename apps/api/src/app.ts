@@ -5,7 +5,7 @@ import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import type { Env } from './config/env.ts';
+import { docsEnabled, parseTrustProxy, type Env } from './config/env.ts';
 import { errorsPlugin } from './plugins/errors.ts';
 import { infraPlugin } from './plugins/infra.ts';
 import { viewerPlugin } from './plugins/viewer.ts';
@@ -31,7 +31,8 @@ export async function buildApp(env: Env, opts: { startWorkers?: boolean } = {}):
             redact: ['req.headers.cookie', 'req.headers.authorization'],
             ...(env.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
           },
-    trustProxy: true,
+    // Chỉ tin X-Forwarded-For từ proxy đã cấu hình; xem TRUST_PROXY trong config/env.ts.
+    trustProxy: parseTrustProxy(env.TRUST_PROXY),
     ajv: { customOptions: { removeAdditional: 'all', coerceTypes: true, useDefaults: true } },
   }).withTypeProvider<TypeBoxTypeProvider>();
 
@@ -40,7 +41,9 @@ export async function buildApp(env: Env, opts: { startWorkers?: boolean } = {}):
   await app.register(cookie, { secret: env.COOKIE_SECRET });
   await app.register(cors, { origin: env.WEB_ORIGIN, credentials: true });
   await app.register(rateLimit, { global: false, redis: app.redis });
-  await app.register(swagger, {
+  const docs = docsEnabled(env);
+  // Không có /docs ở production: lộ toàn bộ route quản trị giúp kẻ tấn công dò đường.
+  if (docs) await app.register(swagger, {
     openapi: {
       info: { title: 'Doc Truyen API', version: '0.2.0', description: 'Xác thực: cookie phiên (web) hoặc header `Authorization: Bearer dt_...` (tạo token ở trang Quản trị → API và token).' },
       servers: [
@@ -51,7 +54,7 @@ export async function buildApp(env: Env, opts: { startWorkers?: boolean } = {}):
       security: [{ bearer: [] }],
     },
   });
-  await app.register(swaggerUi, { routePrefix: '/docs', uiConfig: { docExpansion: 'list', persistAuthorization: true } });
+  if (docs) await app.register(swaggerUi, { routePrefix: '/docs', uiConfig: { docExpansion: 'list', persistAuthorization: true } });
   await app.register(viewerPlugin);
 
   app.get('/health', { schema: { hide: true } }, async () => {
@@ -59,7 +62,7 @@ export async function buildApp(env: Env, opts: { startWorkers?: boolean } = {}):
     await app.redis.ping();
     return { status: 'ok' };
   });
-  app.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
+  if (docs) app.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
 
   await app.register(storiesRoutes);
   await app.register(chaptersRoutes);

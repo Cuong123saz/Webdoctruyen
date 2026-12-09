@@ -125,6 +125,20 @@ Hệ thống giảm rủi ro bằng cách: bắt người clone tích xác nhậ
 
 Kỹ thuật: `apps/api/src/lib/safe-fetch.ts` chặn IP nội bộ ngay lúc kết nối (chống DNS rebinding), chỉ cho http/https, tối đa 3 redirect, 3 MB mỗi trang. Bộ tách nội dung (`modules/clone/extract.ts`) dùng heuristic chung, site có cấu trúc lạ có thể tách sai và cần thêm selector riêng.
 
+## Chạy production: checklist bắt buộc
+
+API **từ chối khởi động** khi `NODE_ENV=production` mà cấu hình nguy hiểm (provider `mock`, `CLONE_ALLOW_PRIVATE_HOSTS=true`, `COOKIE_SECRET` mẫu, `UNLOCK_MIN_AD_SECONDS` < 5). `TRUST_PROXY=true` bị từ chối ở mọi môi trường.
+
+1. `UNLOCK_ALLOWED_PROVIDERS=gpt`, `NEXT_PUBLIC_AD_PROVIDER=gpt`, `COOKIE_SECRET` ngẫu nhiên ≥ 32 ký tự.
+2. `TRUST_PROXY`: chỉ tin đúng proxy đứng trước API. Next cùng máy: `loopback`. Next/nginx ở container khác: IP/CIDR của chúng (vd `10.0.0.0/8`). Sai chỗ này thì hoặc ai cũng giả được IP (lách rate limit), hoặc mọi người dùng chung một IP (bị khóa oan).
+3. **Không chạy `pnpm db:seed`** (seed xóa dữ liệu và tạo tài khoản `admin12345`; script tự chặn khi `NODE_ENV=production`). Tạo admin thật: `ADMIN_EMAIL=... ADMIN_PASSWORD=... pnpm --filter @doc-truyen/db create-admin` (mật khẩu ≥ 12 ký tự).
+4. `/docs` và `/openapi.json` tắt ở production. Cần thì đặt `DOCS_ENABLED=true` và chặn bằng IP ở reverse proxy.
+5. Nên bật Cloudflare Turnstile: `TURNSTILE_SECRET_KEY` (API) và `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (web). Thiếu thì API log cảnh báo khi khởi động.
+
+### Giới hạn đã biết của mở khóa bằng quảng cáo
+
+Google Publisher Tag (rewarded ads trên web) **không có server-side verification** như AdMob: sự kiện "đã xem xong" chỉ tồn tại trong trình duyệt, nên server không thể chứng minh quảng cáo đã thật sự chạy. Những gì đã làm để gian lận đắt và chậm: Turnstile xác minh phía server ở bước tạo phiên, phiên dùng một lần gắn với cookie, thời gian xem tối thiểu, hạn mức theo giờ và theo ngày cho cả người xem lẫn IP, chế độ `page` không lưu quyền đọc. Kẻ tấn công có nhiều IP và giải được captcha vẫn đọc được chương khóa; muốn chặn hẳn thì phải chuyển sang mô hình khác (đăng nhập + xu/gói trả phí, hoặc app di động có AdMob SSV).
+
 ## Đổi sang quảng cáo thật
 
 Đặt `NEXT_PUBLIC_AD_PROVIDER=gpt`, nạp script Google Publisher Tag ở layout và điền `adUnitPath` vào `config` của slot trong admin. `apps/web/lib/ads/gpt-provider.ts` đã viết theo tài liệu GPT rewarded ads nhưng **chưa kiểm thử với tài khoản thật**. Cần tài khoản Google Ad Manager đủ điều kiện.
