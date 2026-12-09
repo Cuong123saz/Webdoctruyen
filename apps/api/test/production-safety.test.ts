@@ -1,3 +1,4 @@
+import { clientIp, parseHops } from '../../web/forwarded-ip.mjs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { loadEnv } from '../src/config/env.ts';
@@ -177,5 +178,29 @@ describe('P0-4: làm cứng mở khóa chương', () => {
     expect(await no('t', '1.1.1.1')).toBe(false);
     expect(await down('t', '1.1.1.1')).toBe(false);
     expect(await err500('t', '1.1.1.1')).toBe(false);
+  });
+});
+
+describe('P0: web chuẩn hóa X-Forwarded-For trước khi chuyển sang API', () => {
+  it('Next nhận thẳng từ Internet (hops=0): bỏ header client gửi, dùng IP socket', () => {
+    expect(clientIp('198.51.100.7', '9.9.9.1', 0)).toBe('198.51.100.7');
+    expect(clientIp('198.51.100.7', undefined, 0)).toBe('198.51.100.7');
+  });
+
+  it('sau 1 proxy (nginx): chỉ lấy IP do nginx ghi, bỏ phần client tự chèn phía trước', () => {
+    expect(clientIp('127.0.0.1', '9.9.9.1, 9.9.9.2, 198.51.100.7', 1)).toBe('198.51.100.7');
+    expect(clientIp('127.0.0.1', '198.51.100.7', 1)).toBe('198.51.100.7');
+    expect(clientIp('127.0.0.1', ['9.9.9.1', '198.51.100.7'], 1)).toBe('198.51.100.7');
+    expect(clientIp('127.0.0.1', undefined, 1)).toBe('127.0.0.1');
+  });
+
+  it('sau 2 proxy (Cloudflare → nginx)', () => {
+    expect(clientIp('127.0.0.1', 'gia-mao, 198.51.100.7, 172.70.1.1', 2)).toBe('198.51.100.7');
+  });
+
+  it('WEB_TRUST_PROXY_HOPS lạ thì dừng khởi động', () => {
+    expect(parseHops(undefined)).toBe(0);
+    expect(parseHops('1')).toBe(1);
+    expect(() => parseHops('true')).toThrow(/WEB_TRUST_PROXY_HOPS/);
   });
 });

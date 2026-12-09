@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Be_Vietnam_Pro, Literata } from 'next/font/google';
+import { AdsenseScript } from '@/components/adsense-script';
 import { Analytics } from '@/components/analytics';
 import { RewardedHost } from '@/components/rewarded-host';
 import './globals.css';
@@ -33,6 +34,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {children}
         <RewardedHost />
         <Analytics />
+        <AdsenseScript />
       </body>
     </html>
   );

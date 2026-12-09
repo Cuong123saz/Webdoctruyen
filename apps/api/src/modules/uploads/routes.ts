@@ -4,7 +4,7 @@ import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { Type } from '@sinclair/typebox';
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
-import { ErrorResponse } from '@doc-truyen/shared';
+import { can, ErrorResponse } from '@doc-truyen/shared';
 import { AppError } from '../../lib/errors.ts';
 import { createStorage } from '../../lib/storage.ts';
 
@@ -24,7 +24,7 @@ export function detectImage(buf: Buffer): ImageKind | null {
 }
 
 /** Loại ảnh upload → thư mục lưu. Danh sách đóng, không ghép chuỗi từ client vào đường dẫn. */
-const UPLOAD_FOLDERS = { cover: 'covers', chapter: 'chapters' } as const;
+const UPLOAD_FOLDERS = { cover: 'covers', chapter: 'chapters', ad: 'ads' } as const;
 
 /**
  * Upload ảnh bìa truyện và ảnh đầu chương. Lưu qua Storage (local khi dev, S3/R2 khi production).
@@ -60,12 +60,16 @@ export const uploadsRoutes: FastifyPluginAsyncTypebox = async (app) => {
       schema: {
         tags: ['admin-stories'],
         consumes: ['multipart/form-data'],
-        description: 'Upload ảnh JPG/PNG/WebP. kind=cover cho ảnh bìa (coverUrl), kind=chapter cho ảnh đầu chương (headerImageUrl).',
-        params: Type.Object({ kind: Type.Union([Type.Literal('cover'), Type.Literal('chapter')]) }),
+        description: 'Upload ảnh JPG/PNG/WebP. kind=cover cho ảnh bìa (coverUrl), kind=chapter cho ảnh đầu chương (headerImageUrl), kind=ad cho banner quảng cáo (cần quyền ads:manage).',
+        params: Type.Object({ kind: Type.Union([Type.Literal('cover'), Type.Literal('chapter'), Type.Literal('ad')]) }),
         response: { 201: Type.Object({ url: Type.String() }), 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 413: ErrorResponse },
       },
     },
     async (request, reply) => {
+      // Ảnh quảng cáo là việc của người quản lý quảng cáo, không phải của tác giả.
+      if (request.params.kind === 'ad' && !can(request.viewer.user?.role, 'ads:manage')) {
+        throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền thực hiện thao tác này');
+      }
       const file = await request.file();
       if (!file) throw new AppError(400, 'NO_FILE', 'Chưa chọn file');
       let body: Buffer;

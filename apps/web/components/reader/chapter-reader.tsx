@@ -27,7 +27,7 @@ const PHASE_LABEL: Record<UnlockPhase, string> = {
 const PREFETCH_AT = 0.7;
 const MID_AD_DEFAULT_AFTER = 6;
 
-export function ChapterReader({ initial, slots }: { initial: ChapterView; slots: PublicAdSlot[] }) {
+export function ChapterReader({ initial, slots, adsenseClient }: { initial: ChapterView; slots: PublicAdSlot[]; adsenseClient: string | null }) {
   const router = useRouter();
   const [chapter, setChapter] = useState<ChapterView>(initial);
   const [settings, updateSettings] = useReaderSettings();
@@ -237,7 +237,7 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
 
       <div className="mx-auto flex max-w-6xl justify-center gap-8 px-4 py-6">
         <article className="min-w-0 flex-1" style={{ maxWidth: WIDTH_PX[settings.width] }}>
-          <AdSlot slot={slot('reader.top')} className="mb-8" />
+          <AdSlot adsenseClient={adsenseClient} slot={slot('reader.top')} className="mb-8" />
 
           <header className="mb-8 text-center">
             {chapter.headerImageUrl && (
@@ -269,7 +269,7 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
             {paragraphs.map((p, i) => (
               <Fragment key={i}>
                 <p>{p}</p>
-                {!chapter.locked && i + 1 === midAfter && paragraphs.length > midAfter + 2 && <AdSlot slot={midSlot} className="my-8" />}
+                {!chapter.locked && i + 1 === midAfter && paragraphs.length > midAfter + 2 && <AdSlot adsenseClient={adsenseClient} slot={midSlot} className="my-8" />}
               </Fragment>
             ))}
             {chapter.locked && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32" style={{ background: 'linear-gradient(transparent, var(--reader-bg))' }} />}
@@ -313,13 +313,13 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
             )}
           </nav>
 
-          <AdSlot slot={slot('reader.bottom')} className="mb-10" />
+          <AdSlot adsenseClient={adsenseClient} slot={slot('reader.bottom')} className="mb-10" />
           <p className="pb-8 text-center text-xs opacity-40">Mẹo: dùng phím ← → để chuyển chương</p>
         </article>
 
         <div className="hidden w-[300px] shrink-0 xl:block">
           <div className="sticky top-20">
-            <AdSlot slot={slot('reader.side')} />
+            <AdSlot adsenseClient={adsenseClient} slot={slot('reader.side')} />
           </div>
         </div>
       </div>
