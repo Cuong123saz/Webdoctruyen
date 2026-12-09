@@ -27,9 +27,29 @@ interface CachedChapter {
 }
 
 export const VIEW_HASH_CHAPTER = 'views:chapter';
-export const VIEW_HASH_STORY = 'views:story';
 
 const versionKey = (storySlug: string): string => `chap:ver:${storySlug}`;
+
+/** Một trang mục lục. Lấy limit + 1 dòng để biết còn trang sau hay không mà không cần COUNT. */
+export async function tocPage(
+  prisma: PrismaClient,
+  story: { id: string; freeChapterCount: number },
+  after: number,
+  limit: number,
+): Promise<{ chapters: { number: number; title: string; locked: boolean }[]; nextCursor: number | null }> {
+  const rows = await prisma.chapter.findMany({
+    where: { storyId: story.id, publishState: 'PUBLISHED', number: { gt: after } },
+    orderBy: { number: 'asc' },
+    take: limit + 1,
+    select: { number: true, title: true, lockMode: true },
+  });
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  return {
+    chapters: pageRows.map((c) => ({ number: c.number, title: c.title, locked: isChapterLockedByRule(c.lockMode, c.number, story.freeChapterCount) })),
+    nextCursor: hasMore ? (pageRows.at(-1)?.number ?? null) : null,
+  };
+}
 
 export function createChaptersService(prisma: PrismaClient, redis: Redis) {
   async function loadChapter(storySlug: string, number: number): Promise<CachedChapter> {
@@ -92,7 +112,8 @@ export function createChaptersService(prisma: PrismaClient, redis: Redis) {
   }
 
   async function countView(c: CachedChapter): Promise<void> {
-    await redis.multi().hincrby(VIEW_HASH_CHAPTER, c.chapterId, 1).hincrby(VIEW_HASH_STORY, c.storyId, 1).exec();
+    // Chỉ đếm theo chương; lượt xem truyện được cộng từ đây lúc flush.
+    await redis.hincrby(VIEW_HASH_CHAPTER, c.chapterId, 1);
   }
 
   function base(c: CachedChapter) {
@@ -129,27 +150,19 @@ export function createChaptersService(prisma: PrismaClient, redis: Redis) {
       return { ...base(c), locked: false, paragraphs: c.paragraphs, unlockedUntil: unlockedUntil?.toISOString() ?? null };
     },
 
-    /** Mục lục: số, tiêu đề, trạng thái khóa của mọi chương đã đăng. */
-    async toc(storySlug: string): Promise<StoryToc> {
+    /**
+     * Mục lục, phân trang theo con trỏ (keyset): WHERE number > after LIMIT n.
+     * Dùng index (storyId, publishState, number) nên trang 1 hay trang 50 đều nhanh như nhau,
+     * khác OFFSET phải đọc bỏ qua mọi dòng phía trước.
+     */
+    async toc(storySlug: string, after = 0, limit = 200): Promise<StoryToc> {
       const story = await prisma.story.findFirst({
         where: { slug: await canonicalStorySlug(prisma, storySlug), ...publicStoryWhere() },
-        select: {
-          slug: true,
-          title: true,
-          freeChapterCount: true,
-          chapters: { where: { publishState: 'PUBLISHED' }, orderBy: { number: 'asc' }, select: { number: true, title: true, lockMode: true } },
-        },
+        select: { id: true, slug: true, title: true, freeChapterCount: true },
       });
       if (!story) throw notFound('Truyện');
-      return {
-        storySlug: story.slug,
-        storyTitle: story.title,
-        chapters: story.chapters.map((c) => ({
-          number: c.number,
-          title: c.title,
-          locked: isChapterLockedByRule(c.lockMode, c.number, story.freeChapterCount),
-        })),
-      };
+      const page = await tocPage(prisma, story, after, limit);
+      return { storySlug: story.slug, storyTitle: story.title, ...page };
     },
 
     /**

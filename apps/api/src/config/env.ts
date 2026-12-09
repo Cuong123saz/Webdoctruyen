@@ -22,6 +22,15 @@ const EnvSchema = Type.Object({
   CLONE_REQUEST_DELAY_MS: Type.Integer({ minimum: 0, default: 500 }),
   /** Thư mục lưu ảnh upload (dev). Production nên thay bằng S3/R2. */
   UPLOAD_DIR: Type.String({ default: './uploads' }),
+  /** local: ổ đĩa (dev). s3: S3/R2/MinIO (production, nhiều instance). */
+  STORAGE_DRIVER: Type.Union([Type.Literal('local'), Type.Literal('s3')], { default: 'local' }),
+  S3_BUCKET: Type.String({ default: '' }),
+  S3_REGION: Type.String({ default: 'auto' }),
+  S3_ENDPOINT: Type.String({ default: '' }),
+  S3_ACCESS_KEY_ID: Type.String({ default: '' }),
+  S3_SECRET_ACCESS_KEY: Type.String({ default: '' }),
+  /** URL công khai trỏ tới bucket, vd https://cdn.example.com */
+  S3_PUBLIC_URL: Type.String({ default: '' }),
   UPLOAD_MAX_MB: Type.Number({ minimum: 0.1, maximum: 20, default: 2 }),
 });
 

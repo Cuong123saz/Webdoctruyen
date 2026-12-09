@@ -48,7 +48,9 @@ export type ChapterListItem = Static<typeof ChapterListItem>;
 export const StoryDetail = Type.Composite([
   StorySummary,
   Type.Object({
+    /** Chỉ trang đầu của mục lục; phần còn lại lấy qua GET /stories/:slug/chapters?after= */
     chapters: Type.Array(ChapterListItem),
+    chaptersNextCursor: Type.Union([Type.Integer(), Type.Null()]),
     skipIntro: Type.Boolean(),
     youtubeAudioUrl: Type.Union([Type.String(), Type.Null()]),
     seoTitle: Type.Union([Type.String(), Type.Null()]),
@@ -366,7 +368,17 @@ export const ReorderChaptersBody = Type.Object({
 export type ReorderChaptersBody = Static<typeof ReorderChaptersBody>;
 
 export const TocItem = Type.Object({ number: Type.Integer(), title: Type.String(), locked: Type.Boolean() });
-export const StoryToc = Type.Object({ storySlug: Type.String(), storyTitle: Type.String(), chapters: Type.Array(TocItem) });
+/** Phân trang theo con trỏ: nextCursor là số chương cuối của trang, gửi lại qua ?after=. null = hết. */
+export const StoryToc = Type.Object({
+  storySlug: Type.String(),
+  storyTitle: Type.String(),
+  chapters: Type.Array(TocItem),
+  nextCursor: Type.Union([Type.Integer(), Type.Null()]),
+});
+export const TocQuery = Type.Object({
+  after: Type.Integer({ minimum: 0, default: 0 }),
+  limit: Type.Integer({ minimum: 1, maximum: 500, default: 200 }),
+});
 export type StoryToc = Static<typeof StoryToc>;
 
 export const TrackViewResult = Type.Object({ counted: Type.Boolean(), cooldownSeconds: Type.Integer() });
@@ -395,3 +407,13 @@ export const CloneAccepted = Type.Object({
   storyId: Type.Union([Type.String(), Type.Null()]),
 });
 export type CloneAccepted = Static<typeof CloneAccepted>;
+
+export const DailyStat = Type.Object({
+  date: Type.String({ format: 'date' }),
+  impressions: Type.Integer(),
+  clicks: Type.Integer(),
+  unlocksGranted: Type.Integer(),
+  unlocksNoFill: Type.Integer(),
+  views: Type.Integer(),
+});
+export type DailyStat = Static<typeof DailyStat>;

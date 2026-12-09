@@ -261,7 +261,6 @@ async function main(): Promise<void> {
         number: n,
         title: n > s.chapterTitles.length ? `${baseTitle} (${Math.ceil(n / s.chapterTitles.length)})` : baseTitle,
         contentText: text,
-        contentHtml: rendered.html,
         contentHash: rendered.hash,
         wordCount: rendered.wordCount,
         publishState: 'PUBLISHED',

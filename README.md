@@ -68,7 +68,7 @@ Kịch bản demo cho khách:
 
 ```bash
 pnpm typecheck
-pnpm --filter @doc-truyen/api test   # 55 test, chạy trên DB riêng doctruyen_test
+pnpm --filter @doc-truyen/api test   # 65 test, chạy trên DB riêng doctruyen_test
 ```
 
 Test dùng database `TEST_DATABASE_URL` (mặc định `postgresql://app:app@localhost:5432/doctruyen_test`) và Redis DB 15, không đụng dữ liệu dev. Tạo DB test một lần: `createdb -O app doctruyen_test`.
@@ -94,6 +94,18 @@ Trình duyệt chỉ gọi `/api/*` cùng domain, Next chuyển tiếp sang Fast
 
 Giới hạn đã biết: trên web, sự kiện nhận thưởng xảy ra ở trình duyệt nên người rành kỹ thuật có thể gọi giả bước 4. Rate limit và thời gian tối thiểu giới hạn thiệt hại; không chặn tuyệt đối được.
 
+## Dữ liệu khi dự án lớn dần
+
+- **Sự kiện không ghi thẳng vào Postgres.** Lượt xem, hiển thị và nhấp quảng cáo được tăng trong Redis. Job nền gộp xuống các bảng tổng hợp theo ngày: `ChapterViewDaily`, `AdStatDaily`, `UnlockStatDaily`. Biểu đồ lấy qua `GET /admin/stats/daily?days=30`.
+- **Job nền chạy qua BullMQ** (`apps/api/src/jobs/scheduler.ts`), không dùng `setInterval`. Chạy nhiều instance API thì mỗi lượt vẫn chỉ có 1 job.
+  - `flush-views` chạy mỗi phút: 3 câu SQL cho cả lô, có khôi phục khi process chết giữa chừng.
+  - `rollup-ad-stats` chạy mỗi 10 phút, ghi đè nên chạy lại bao nhiêu lần cũng đúng.
+  - `cleanup-unlocks` chạy 3 giờ sáng: xóa theo lô các lượt mở khóa hết hạn quá 24 giờ.
+- **Mục lục phân trang theo con trỏ.** `?after=<nextCursor>&limit=` dựa trên index `(storyId, publishState, number)`, không dùng OFFSET. Trang truyện chỉ kèm 100 chương đầu. Đo với truyện 5.000 chương: trang cuối mất 0,28 ms (dùng OFFSET mất 3,4 ms và đọc 18 lần nhiều block hơn); trang truyện còn 6 KB thay vì khoảng 310 KB.
+- **Mỗi chương chỉ lưu một bản nội dung** (`contentText`). Trang đọc render từ bản này rồi cache trong Redis. Postgres tự đẩy text dài ra vùng TOAST, nên các truy vấn danh sách không kéo nội dung theo.
+- **Lịch sử đọc trỏ theo `chapterId`**, nên sắp xếp lại chương không làm sai tiến độ đọc. Migration tự chuyển dữ liệu cũ sang.
+- **Ảnh:** `STORAGE_DRIVER=local` (dev) hoặc `s3` (S3, Cloudflare R2, MinIO). Phải dùng `s3` khi chạy nhiều instance. Driver S3 **chưa được thử với bucket thật**.
+
 ## Phân quyền
 
 Bảng quyền nằm ở `packages/shared/src/permissions.ts`. Mỗi route admin khai báo đúng một quyền qua `app.requirePermission('…')`. Web chỉ dùng bảng này để ẩn menu, không thay cho kiểm tra ở API. Token API mang đúng quyền của người tạo, nhưng không được dùng token để tạo token khác.
@@ -114,7 +126,7 @@ Kỹ thuật: `apps/api/src/lib/safe-fetch.ts` chặn IP nội bộ ngay lúc k�
 
 - Ô soạn chương đang là văn bản thuần, TipTap ở giai đoạn 3; chưa nhập TXT/DOCX, chưa hẹn giờ đăng từng chương (truyện thì đã hẹn giờ được).
 - API đăng ký độc giả đã có (`POST /auth/register`, luôn tạo vai trò Độc giả), chưa có trang đăng ký trên web. Chưa có tủ truyện, tìm kiếm (giai đoạn 2). Lịch sử đọc đang lưu ở trình duyệt.
-- Ảnh bìa đang lưu trên ổ đĩa (`UPLOAD_DIR`). Phải chuyển sang S3/R2 trước khi chạy nhiều instance hoặc deploy.
 - Chưa làm từ CMS mẫu: đa ngôn ngữ (EN/VI/ZH/KO), nút "Phân tích chương" bằng AI, trình soạn thảo rich text, "Chèn ảnh vào tất cả chương".
-- Gom lượt đọc dùng `setInterval` trong API; chuyển sang BullMQ repeatable job khi chạy nhiều instance. Worker clone đang chạy chung process với API.
+- Worker BullMQ (clone, job nền) đang chạy chung process với API; tách ra process riêng khi tải lớn.
+- Danh sách chương trong trang quản trị chưa phân trang (sắp xếp kéo thả cần cả danh sách). Đủ dùng tới vài nghìn chương mỗi truyện.
 - API chạy bằng `tsx` thay vì build ra JS; đủ cho demo, cần bước build trước khi lên production.

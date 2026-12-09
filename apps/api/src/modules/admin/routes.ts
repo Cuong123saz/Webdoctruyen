@@ -11,6 +11,7 @@ import {
   StoryAliases,
   Slug,
   AdStats,
+  DailyStat,
   BulkChaptersBody,
   BulkChaptersResult,
   CreateStoryBody,
@@ -68,6 +69,20 @@ export const adminRoutes: FastifyPluginAsyncTypebox = async (app) => {
       },
     },
     (request) => ads.stats(request.query.date),
+  );
+
+  app.get(
+    '/stats/daily',
+    {
+      preHandler: need('stats:view'),
+      schema: {
+        tags: ['admin-ads'],
+        description: 'Số liệu theo ngày (quảng cáo, mở khóa, lượt xem) từ bảng tổng hợp. Hôm nay có thể trễ tối đa 10 phút.',
+        querystring: Type.Object({ days: Type.Integer({ minimum: 1, maximum: 366, default: 30 }) }),
+        response: { 200: Type.Array(DailyStat), ...errors },
+      },
+    },
+    (request) => ads.series(request.query.days),
   );
 
   /* ---------- Truyện ---------- */

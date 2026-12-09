@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { permanentRedirect, redirect } from 'next/navigation';
+import { MoreChapters } from '@/components/story/more-chapters';
 import { YoutubeAudio } from '@/components/story/youtube-audio';
 import type { StoryDetail } from '@doc-truyen/shared';
 import { ContinueReading } from '@/components/story/continue-reading';
@@ -30,7 +31,8 @@ export default async function StoryPage({ params }: Props) {
   if (slug !== story.slug) permanentRedirect(`/truyen/${story.slug}`);
   const first = story.chapters[0];
   if (story.skipIntro && first) redirect(`/truyen/${story.slug}/chuong/${first.number}`);
-  const lockedCount = story.chapters.filter((c) => c.locked).length;
+  // Đếm theo luật khóa thay vì đếm trong danh sách: danh sách chỉ là trang đầu.
+  const lockedCount = Math.max(0, story.chapterCount - story.freeChapterCount);
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Book',
@@ -96,6 +98,7 @@ export default async function StoryPage({ params }: Props) {
               </Link>
             </li>
           ))}
+          <MoreChapters slug={story.slug} initialCursor={story.chaptersNextCursor} />
         </ol>
       </section>
     </main>

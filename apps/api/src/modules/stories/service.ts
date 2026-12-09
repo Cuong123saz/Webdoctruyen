@@ -1,7 +1,11 @@
-import { isChapterLockedByRule, type StoryDetail, type StorySummary } from '@doc-truyen/shared';
+import { type StoryDetail, type StorySummary } from '@doc-truyen/shared';
 import type { PrismaClient, Prisma } from '@doc-truyen/db';
 import { notFound } from '../../lib/errors.ts';
 import { canonicalStorySlug, publicStoryWhere } from '../../lib/public-story.ts';
+import { tocPage } from '../chapters/service.ts';
+
+/** Trang truyện chỉ kèm 100 chương đầu; truyện vài nghìn chương không trả cả mục lục một lần. */
+const STORY_PAGE_CHAPTERS = 100;
 
 const summarySelect = {
   id: true,
@@ -62,25 +66,18 @@ export function createStoriesService(prisma: PrismaClient) {
           youtubeAudioUrl: true,
           seoTitle: true,
           seoDescription: true,
-          chapters: {
-            where: { publishState: 'PUBLISHED' },
-            orderBy: { number: 'asc' },
-            select: { number: true, title: true, lockMode: true },
-          },
         },
       });
       if (!row) throw notFound('Truyện');
+      const page = await tocPage(prisma, row, 0, STORY_PAGE_CHAPTERS);
       return {
         ...toSummary(row),
         skipIntro: row.skipIntro,
         youtubeAudioUrl: row.youtubeAudioUrl,
         seoTitle: row.seoTitle,
         seoDescription: row.seoDescription,
-        chapters: row.chapters.map((c) => ({
-          number: c.number,
-          title: c.title,
-          locked: isChapterLockedByRule(c.lockMode, c.number, row.freeChapterCount),
-        })),
+        chapters: page.chapters,
+        chaptersNextCursor: page.nextCursor,
       };
     },
   };

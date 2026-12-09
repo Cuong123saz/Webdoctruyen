@@ -11,7 +11,7 @@ const ENDPOINTS: { group: string; rows: Row[] }[] = [
     rows: [
       ['GET', '/stories', 'Không', 'Danh sách truyện, lọc theo thể loại, sắp xếp'],
       ['GET', '/stories/{slug}', 'Không', 'Chi tiết truyện'],
-      ['GET', '/stories/{slug}/chapters', 'Không', 'Mục lục: số chương, tiêu đề, có khóa không'],
+      ['GET', '/stories/{slug}/chapters', 'Không', 'Mục lục phân trang theo con trỏ: ?after=<nextCursor>&limit=200 (tối đa 500)'],
       ['GET', '/stories/{slug}/chapters/{number}', 'Không', 'Nội dung chương kèm prevNumber / nextNumber. Chương khóa chỉ trả đoạn xem trước'],
       ['POST', '/stories/{slug}/chapters/{number}/track-view', 'Không', 'Tính 1 lượt xem cho mỗi người đọc trong thời gian cooldown (mặc định 30 phút)'],
       ['GET', '/site-settings', 'Không', 'Cài đặt công khai (GA Measurement ID)'],

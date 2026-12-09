@@ -416,7 +416,6 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
               number: next,
               title: c.title.trim(),
               contentText: c.contentText,
-              contentHtml: c.html,
               contentHash: c.hash,
               wordCount: c.wordCount,
               lockMode: c.lockMode ?? 'AUTO',
@@ -449,7 +448,6 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
           data: {
             title: body.title.trim(),
             contentText: body.contentText,
-            contentHtml: rendered.html,
             contentHash: rendered.hash,
             wordCount: rendered.wordCount,
             lockMode: body.lockMode,
