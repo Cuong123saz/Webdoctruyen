@@ -4,6 +4,7 @@ import { ChapterView, CompleteUnlockBody, CreateUnlockSessionBody, ErrorResponse
 import { createAdsService } from '../ads/service.ts';
 import { createChaptersService } from '../chapters/service.ts';
 import { createUnlockService } from './service.ts';
+import { createUnlockSettings } from './settings.ts';
 
 export const unlockRoutes: FastifyPluginAsyncTypebox = async (app) => {
   const service = createUnlockService({
@@ -12,6 +13,7 @@ export const unlockRoutes: FastifyPluginAsyncTypebox = async (app) => {
     env: app.config,
     chapters: createChaptersService(app.prisma, app.redis, { unlockMode: app.config.UNLOCK_MODE }),
     ads: createAdsService(app.prisma, app.redis),
+    settings: createUnlockSettings(app.prisma, app.redis, { noFillPerDay: app.config.UNLOCK_NO_FILL_PER_DAY }),
   });
 
   const errors = { 400: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 410: ErrorResponse, 429: ErrorResponse };

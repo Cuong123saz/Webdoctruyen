@@ -14,7 +14,7 @@ export const PERMISSIONS = {
   'stories:clone': 'Clone truyện từ URL',
   'ads:manage': 'Quản lý quảng cáo',
   'stats:view': 'Xem thống kê',
-  'settings:manage': 'Cài đặt site (Analytics)',
+  'settings:manage': 'Cài đặt site (Analytics, mở khóa)',
   'users:manage': 'Quản lý người dùng và vai trò',
   'tokens:manage-own': 'Tạo / thu hồi token API của mình',
   'chapters:read': 'Đọc truyện, mở khóa chương',

@@ -8,6 +8,7 @@ import { vnDateKey } from '../../lib/time.ts';
 import type { Viewer } from '../../plugins/viewer.ts';
 import type { AdsService } from '../ads/service.ts';
 import { pageUnlockKey, type ChaptersService } from '../chapters/service.ts';
+import type { UnlockSettingsStore } from './settings.ts';
 
 const SESSION_TTL_SECONDS = 300;
 /** Cho phép lệch đồng hồ/mạng nhỏ giữa lúc quảng cáo kết thúc và lúc request tới server. */
@@ -40,12 +41,12 @@ interface Deps {
     | 'UNLOCK_MIN_AD_SECONDS'
     | 'UNLOCK_MAX_PER_HOUR'
     | 'UNLOCK_MAX_PER_HOUR_PER_IP'
-    | 'UNLOCK_NO_FILL_PER_DAY'
     | 'UNLOCK_NO_FILL_TTL_HOURS'
     | 'UNLOCK_ALLOWED_PROVIDERS'
   >;
   chapters: ChaptersService;
   ads: AdsService;
+  settings: UnlockSettingsStore;
   now?: () => number;
 }
 
@@ -119,10 +120,11 @@ export function createUnlockService(deps: Deps) {
       // no_fill do trình duyệt tự báo, server không kiểm chứng được: giới hạn số lần/ngày và cho hạn ngắn.
       // Hết hạn mức thì người đọc phải chờ có quảng cáo, không mở miễn phí mãi được.
       if (result === 'no_fill') {
+        const { noFillPerDay } = await deps.settings.read();
         const day = vnDateKey(new Date(now()));
         const counts = await Promise.all(noFillKeys(viewer, ip, day).map((k) => bump(k, 86_400)));
         // IP được hạn mức rộng hơn (x10) vì nhiều người có thể chung một IP
-        if (counts[0]! > deps.env.UNLOCK_NO_FILL_PER_DAY || counts[1]! > deps.env.UNLOCK_NO_FILL_PER_DAY * 10) {
+        if (counts[0]! > noFillPerDay || counts[1]! > noFillPerDay * 10) {
           throw new AppError(429, 'NO_FILL_LIMIT', 'Hiện chưa có quảng cáo để mở khóa. Vui lòng thử lại sau ít phút.');
         }
       }

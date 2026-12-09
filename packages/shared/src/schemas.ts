@@ -326,6 +326,12 @@ export const UpdateSiteSettingsBody = Type.Object({
 });
 export type UpdateSiteSettingsBody = Static<typeof UpdateSiteSettingsBody>;
 
+/** Cài đặt mở khóa chỉnh trong CMS. 0 = tắt mở khóa khi không có quảng cáo. */
+export const UnlockSettings = Type.Object({
+  noFillPerDay: Type.Integer({ minimum: 0, maximum: 100 }),
+});
+export type UnlockSettings = Static<typeof UnlockSettings>;
+
 export const ApiTokenInfo = Type.Object({
   id: Type.String(),
   name: Type.String(),

@@ -105,6 +105,36 @@ describe('tấn công luồng khóa chương', () => {
       expect((await unlock(r, 5, 'granted', 'gpt')).statusCode).toBe(200);
     });
 
+    it('hạn mức no_fill chỉnh được trong CMS, chỉ admin có quyền cài đặt', async () => {
+      const boss = new CookieJar();
+      boss.store(await app.inject({ method: 'POST', url: '/auth/login', payload: { email: 'admin@demo.local', password: 'admin12345' } }));
+      const put = (jar: CookieJar, payload: object) =>
+        app.inject({ method: 'PUT', url: '/admin/unlock-settings', payload, headers: { cookie: jar.header() } });
+      try {
+        // Chưa cài thì lấy từ env
+        const initial = await app.inject({ method: 'GET', url: '/admin/unlock-settings', headers: { cookie: boss.header() } });
+        expect(initial.json()).toEqual({ noFillPerDay: 2 });
+        // Editor không có quyền settings:manage; giá trị ngoài 0..100 bị từ chối
+        const editor = new CookieJar();
+        editor.store(await app.inject({ method: 'POST', url: '/auth/login', payload: { email: 'editor@demo.local', password: 'editor12345' } }));
+        expect((await put(editor, { noFillPerDay: 50 })).statusCode).toBe(403);
+        expect((await put(boss, { noFillPerDay: -1 })).statusCode).toBe(400);
+        expect((await put(boss, { noFillPerDay: 101 })).statusCode).toBe(400);
+
+        expect((await put(boss, { noFillPerDay: 1 })).json()).toEqual({ noFillPerDay: 1 });
+        const r = reader('203.0.113.30');
+        expect((await unlock(r, 7, 'no_fill', 'gpt')).statusCode).toBe(200);
+        expect((await unlock(r, 8, 'no_fill', 'gpt')).statusCode).toBe(429);
+
+        // 0 = tắt hẳn mở khóa khi không có quảng cáo; đổi xong có hiệu lực ngay (xóa cache)
+        await put(boss, { noFillPerDay: 0 });
+        expect((await unlock(reader('203.0.113.31'), 7, 'no_fill', 'gpt')).statusCode).toBe(429);
+      } finally {
+        await app.prisma.siteSetting.deleteMany({ where: { key: 'unlockNoFillPerDay' } });
+        await app.redis.del('settings:unlock');
+      }
+    });
+
     it('mở khóa do no_fill chỉ có hạn ngắn (1 giờ), không phải 24 giờ', async () => {
       const r = reader('203.0.113.21');
       const res = await unlock(r, 6, 'no_fill', 'gpt');

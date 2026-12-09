@@ -90,7 +90,7 @@ Trình duyệt chỉ gọi `/api/*` cùng domain, Next chuyển tiếp sang Fast
 2. `POST /unlock-sessions` — server tạo phiên trong Redis (TTL 5 phút), ghi thời điểm bắt đầu. Rate limit 30 lần/giờ mỗi người xem và `UNLOCK_MAX_PER_HOUR_PER_IP` mỗi IP.
 3. Web hiển thị quảng cáo có thưởng qua `AdProvider` (`apps/web/lib/ads`).
 4. `POST /unlock-sessions/:id/complete` — chỉ nhận provider trong `UNLOCK_ALLOWED_PROVIDERS`, `GETDEL` phiên (dùng một lần), kiểm tra đúng người xem và đủ thời gian tối thiểu, rồi trả luôn nội dung chương.
-5. Không có quảng cáo (`no_fill`) → vẫn mở khóa, nhưng chỉ `UNLOCK_NO_FILL_PER_DAY` lần mỗi ngày (theo người xem và theo IP). Quá hạn mức trả 429 `NO_FILL_LIMIT`.
+5. Không có quảng cáo (`no_fill`) → vẫn mở khóa, nhưng có hạn mức mỗi ngày cho mỗi người xem (IP được gấp 10). Admin chỉnh hạn mức ở CMS → Cài đặt site; đặt 0 để tắt. Chưa chỉnh thì dùng `UNLOCK_NO_FILL_PER_DAY`. Quá hạn mức trả 429 `NO_FILL_LIMIT`.
 
 **Hai chế độ (`UNLOCK_MODE`):**
 
