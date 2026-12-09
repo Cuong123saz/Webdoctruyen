@@ -1,5 +1,5 @@
 import { Queue, Worker } from 'bullmq';
-import { Redis } from 'ioredis';
+import { closeRedis, createBullConnection } from '../lib/redis.ts';
 import type { FastifyInstance } from 'fastify';
 import { cleanupExpiredUnlocks } from './cleanup.ts';
 import { rollupRecentAdStats } from './stats-rollup.ts';
@@ -15,7 +15,8 @@ type JobName = 'flush-views' | 'rollup-ad-stats' | 'cleanup-unlocks';
  * và chỉ 1 worker nhận. setInterval thì 5 instance chạy 5 lần.
  */
 export async function startMaintenance(app: FastifyInstance): Promise<void> {
-  const connection = new Redis(app.config.REDIS_URL, { maxRetriesPerRequest: null });
+  const connection = createBullConnection(app.config.REDIS_URL);
+  const workerConnection = connection.duplicate();
   const queue = new Queue<object, unknown, JobName>(QUEUE, { connection });
 
   const opts = { removeOnComplete: { count: 50 }, removeOnFail: { count: 200 } };
@@ -35,7 +36,7 @@ export async function startMaintenance(app: FastifyInstance): Promise<void> {
           return { deleted: await cleanupExpiredUnlocks(app) };
       }
     },
-    { connection: connection.duplicate(), concurrency: 1 },
+    { connection: workerConnection, concurrency: 1 },
   );
   worker.on('failed', (job, err) => app.log.error({ job: job?.name, err: err.message }, 'maintenance job failed'));
 
@@ -44,6 +45,7 @@ export async function startMaintenance(app: FastifyInstance): Promise<void> {
     await queue.close();
     // Đẩy nốt lượt xem còn trong Redis trước khi tắt
     await flushViews(app).catch((err: unknown) => app.log.error({ err }, 'final flush failed'));
-    connection.disconnect();
+    await closeRedis(workerConnection);
+    await closeRedis(connection);
   });
 }

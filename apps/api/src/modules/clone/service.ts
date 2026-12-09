@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Queue, Worker, type Job } from 'bullmq';
-import { Redis } from 'ioredis';
+import type { Redis } from 'ioredis';
+import { closeRedis, createBullConnection } from '../../lib/redis.ts';
 import type { FastifyInstance } from 'fastify';
 import type { CloneAccepted, CloneJob } from '@doc-truyen/shared';
 import { AppError } from '../../lib/errors.ts';
@@ -38,7 +39,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 export function createCloneService(app: FastifyInstance, admin: AdminService) {
   const env = app.config;
   // BullMQ cần kết nối riêng với maxRetriesPerRequest = null.
-  const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+  const connection = createBullConnection(env.REDIS_URL);
   const queue = new Queue<CloneJobData, { storyId: string }>(CLONE_QUEUE, {
     connection,
     defaultJobOptions: { attempts: 1, removeOnComplete: { age: 24 * 3600 }, removeOnFail: { age: 7 * 24 * 3600 } },
@@ -103,10 +104,12 @@ export function createCloneService(app: FastifyInstance, admin: AdminService) {
   }
 
   let worker: Worker<CloneJobData, { storyId: string }> | null = null;
+  let workerConnection: Redis | null = null;
 
   return {
     startWorker(): void {
-      worker = new Worker(CLONE_QUEUE, process, { connection: connection.duplicate(), concurrency: 1 });
+      workerConnection = connection.duplicate();
+      worker = new Worker(CLONE_QUEUE, process, { connection: workerConnection, concurrency: 1 });
       worker.on('failed', (job, err) => app.log.warn({ jobId: job?.id, err: err.message }, 'clone job failed'));
     },
 
@@ -148,9 +151,13 @@ export function createCloneService(app: FastifyInstance, admin: AdminService) {
     },
 
     async close(): Promise<void> {
+      // Queue vừa tạo xong mà đóng ngay (vd. test tạo app rồi close luôn) thì BullMQ còn đang
+      // khởi tạo kết nối; cắt ngang lúc đó sinh unhandled rejection "Connection is closed".
+      await queue.waitUntilReady().catch(() => undefined);
       await worker?.close();
       await queue.close();
-      connection.disconnect();
+      if (workerConnection) await closeRedis(workerConnection);
+      await closeRedis(connection);
     },
   };
 }

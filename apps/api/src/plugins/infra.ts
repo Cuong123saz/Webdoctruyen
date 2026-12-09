@@ -2,6 +2,7 @@ import fp from 'fastify-plugin';
 import { Redis } from 'ioredis';
 import { createPrismaClient, type PrismaClient } from '@doc-truyen/db';
 import type { Env } from '../config/env.ts';
+import { closeRedis } from '../lib/redis.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -25,7 +26,7 @@ export const infraPlugin = fp<{ env: Env }>(
 
     app.addHook('onClose', async () => {
       await prisma.$disconnect();
-      redis.disconnect();
+      await closeRedis(redis);
     });
   },
   { name: 'infra' },
