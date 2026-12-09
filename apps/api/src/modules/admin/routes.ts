@@ -5,7 +5,13 @@ import {
   AdminChapter,
   AdminChapterDetail,
   AdminStory,
+  AdminStoryDetail,
+  AddAliasBody,
+  RandomAliasesBody,
+  StoryAliases,
+  Slug,
   AdStats,
+  DailyStat,
   BulkChaptersBody,
   BulkChaptersResult,
   CreateStoryBody,
@@ -38,7 +44,7 @@ export function actorOf(request: FastifyRequest): SessionUser {
  */
 export const adminRoutes: FastifyPluginAsyncTypebox = async (app) => {
   const ads = createAdsService(app.prisma, app.redis);
-  const service = createAdminService(app.prisma, ads, createChaptersService(app.prisma, app.redis));
+  const service = createAdminService(app.prisma, ads, createChaptersService(app.prisma, app.redis, { unlockMode: app.config.UNLOCK_MODE }));
   const need = app.requirePermission;
 
   /* ---------- Quảng cáo ---------- */
@@ -65,6 +71,20 @@ export const adminRoutes: FastifyPluginAsyncTypebox = async (app) => {
     (request) => ads.stats(request.query.date),
   );
 
+  app.get(
+    '/stats/daily',
+    {
+      preHandler: need('stats:view'),
+      schema: {
+        tags: ['admin-ads'],
+        description: 'Số liệu theo ngày (quảng cáo, mở khóa, lượt xem) từ bảng tổng hợp. Hôm nay có thể trễ tối đa 10 phút.',
+        querystring: Type.Object({ days: Type.Integer({ minimum: 1, maximum: 366, default: 30 }) }),
+        response: { 200: Type.Array(DailyStat), ...errors },
+      },
+    },
+    (request) => ads.series(request.query.days),
+  );
+
   /* ---------- Truyện ---------- */
   app.get('/stories', { preHandler: need('stories:edit-own'), schema: { tags: ['admin-stories'], response: { 200: Type.Array(AdminStory), ...errors } } }, (request) =>
     service.listStories(actorOf(request)),
@@ -78,14 +98,38 @@ export const adminRoutes: FastifyPluginAsyncTypebox = async (app) => {
 
   app.get(
     '/stories/:id',
-    { preHandler: need('stories:edit-own'), schema: { tags: ['admin-stories'], params: Id, response: { 200: AdminStory, ...errors } } },
+    { preHandler: need('stories:edit-own'), schema: { tags: ['admin-stories'], params: Id, response: { 200: AdminStoryDetail, ...errors } } },
     (request) => service.getStory(actorOf(request), request.params.id),
   );
 
   app.patch(
     '/stories/:id',
-    { preHandler: need('stories:edit-own'), schema: { tags: ['admin-stories'], params: Id, body: UpdateStoryBody, response: { 200: AdminStory, ...errors } } },
+    { preHandler: need('stories:edit-own'), schema: { tags: ['admin-stories'], params: Id, body: UpdateStoryBody, response: { 200: AdminStoryDetail, ...errors } } },
     (request) => service.updateStory(actorOf(request), request.params.id, request.body),
+  );
+
+  /* ---------- Slug phụ ---------- */
+  const aliasSchema = { tags: ['admin-stories'], params: Id, response: { 200: StoryAliases, ...errors } };
+
+  app.post(
+    '/stories/:id/aliases',
+    { preHandler: need('stories:edit-own'), schema: { ...aliasSchema, body: AddAliasBody, description: 'Thêm slug phụ. Slug chính và slug phụ không được trùng giữa các truyện.' } },
+    async (request) => ({ aliases: await service.addAlias(actorOf(request), request.params.id, request.body.slug) }),
+  );
+
+  app.post(
+    '/stories/:id/aliases/random',
+    { preHandler: need('stories:edit-own'), schema: { ...aliasSchema, body: RandomAliasesBody, description: 'Sinh ngẫu nhiên n slug phụ (tối đa 20 mỗi truyện).' } },
+    async (request) => ({ aliases: await service.randomAliases(actorOf(request), request.params.id, request.body.count) }),
+  );
+
+  app.delete(
+    '/stories/:id/aliases/:slug',
+    {
+      preHandler: need('stories:edit-own'),
+      schema: { ...aliasSchema, params: Type.Composite([Id, Type.Object({ slug: Slug })]) },
+    },
+    async (request) => ({ aliases: await service.removeAlias(actorOf(request), request.params.id, request.params.slug) }),
   );
 
   /* ---------- Chương ---------- */

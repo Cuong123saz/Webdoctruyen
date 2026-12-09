@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import type { ChapterView, PublicAdSlot } from '@doc-truyen/shared';
 import { ChapterReader } from '@/components/reader/chapter-reader';
 import { apiGet } from '@/lib/api-server';
@@ -27,5 +27,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ChapterPage({ params }: Props) {
   const { chapter, slots } = await load(params);
+  // Vào bằng slug phụ: chuyển 301 về slug chính để Google chỉ index một địa chỉ.
+  if ((await params).slug !== chapter.storySlug) permanentRedirect(`/truyen/${chapter.storySlug}/chuong/${chapter.number}`);
   return <ChapterReader key={`${chapter.storySlug}:${chapter.number}`} initial={chapter} slots={slots} />;
 }

@@ -2,8 +2,11 @@
   "name": "doc-truyen",
   "private": true,
   "packageManager": "pnpm@10.28.0",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
+    "env:init": "node -e \"const f=require('fs');if(f.existsSync('.env'))console.log('.env da ton tai, giu nguyen');else{f.copyFileSync('.env.example','.env');console.log('Da tao .env tu .env.example')}\"",
     "dev": "pnpm --parallel --filter \"./apps/*\" dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",

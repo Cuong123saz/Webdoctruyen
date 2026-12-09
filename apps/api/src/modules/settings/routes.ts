@@ -1,5 +1,6 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
-import { ErrorResponse, PublicSiteSettings, UpdateSiteSettingsBody } from '@doc-truyen/shared';
+import { ErrorResponse, PublicSiteSettings, UnlockSettings, UpdateSiteSettingsBody } from '@doc-truyen/shared';
+import { createUnlockSettings } from '../unlock/settings.ts';
 
 const CACHE_KEY = 'settings:public';
 const GA_KEY = 'gaMeasurementId';
@@ -37,5 +38,20 @@ export const settingsRoutes: FastifyPluginAsyncTypebox = async (app) => {
       await app.redis.del(CACHE_KEY);
       return read();
     },
+  );
+
+  // Cài đặt mở khóa chỉ dành cho admin: không lộ hạn mức ra trang công khai.
+  const unlockSettings = createUnlockSettings(app.prisma, app.redis, { noFillPerDay: app.config.UNLOCK_NO_FILL_PER_DAY });
+  const adminOnly = { preHandler: app.requirePermission('settings:manage') };
+  const adminErrors = { 401: ErrorResponse, 403: ErrorResponse };
+
+  app.get('/admin/unlock-settings', { ...adminOnly, schema: { tags: ['settings'], response: { 200: UnlockSettings, ...adminErrors } } }, () =>
+    unlockSettings.read(),
+  );
+
+  app.put(
+    '/admin/unlock-settings',
+    { ...adminOnly, schema: { tags: ['settings'], body: UnlockSettings, response: { 200: UnlockSettings, 400: ErrorResponse, ...adminErrors } } },
+    (request) => unlockSettings.update(request.body),
   );
 };

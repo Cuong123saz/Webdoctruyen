@@ -1,10 +1,10 @@
 import { Type } from '@sinclair/typebox';
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
-import { ChapterView, ErrorResponse, StoryToc, TrackViewResult } from '@doc-truyen/shared';
+import { ChapterView, ErrorResponse, StoryToc, TocQuery, TrackViewResult } from '@doc-truyen/shared';
 import { createChaptersService } from './service.ts';
 
 export const chaptersRoutes: FastifyPluginAsyncTypebox = async (app) => {
-  const service = createChaptersService(app.prisma, app.redis);
+  const service = createChaptersService(app.prisma, app.redis, { unlockMode: app.config.UNLOCK_MODE });
 
   app.get(
     '/stories/:slug/chapters/:number',
@@ -30,12 +30,13 @@ export const chaptersRoutes: FastifyPluginAsyncTypebox = async (app) => {
     {
       schema: {
         tags: ['chapters'],
-        description: 'Mục lục chương để hiển thị điều hướng.',
+        description: 'Mục lục chương, phân trang theo con trỏ: gửi ?after=<nextCursor> để lấy trang sau.',
         params: Type.Object({ slug: Type.String({ minLength: 1, maxLength: 200 }) }),
+        querystring: TocQuery,
         response: { 200: StoryToc, 404: ErrorResponse },
       },
     },
-    async (request) => service.toc(request.params.slug),
+    async (request) => service.toc(request.params.slug, request.query.after, request.query.limit),
   );
 
   app.post(

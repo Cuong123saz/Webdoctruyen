@@ -107,6 +107,13 @@ model Story {
   freeChapterCount Int          @default(20)
   seoTitle         String?
   seoDescription   String?
+  /// Bỏ trang giới thiệu, đưa độc giả thẳng vào chương 1
+  skipIntro        Boolean      @default(false)
+  /// Link YouTube của bản audio (chỉ lưu URL đã validate, web tự dựng embed)
+  youtubeAudioUrl  String?
+  /// Ngày xuất bản. PUBLISHED + ngày trong tương lai = hẹn giờ, chưa hiện ra ngoài
+  publishedAt      DateTime?
+  aliases          StorySlugAlias[]
   /// URL gốc khi truyện được clone từ web khác; unique để không clone trùng
   sourceUrl        String?      @unique
   viewCount        BigInt       @default(0)
@@ -145,8 +152,6 @@ model Chapter {
   title        String
   /// Nguồn: văn bản thuần, mỗi đoạn cách nhau một dòng trống. TipTap JSON thay thế ở giai đoạn sau.
   contentText  String
-  /// HTML đã sanitize, sinh từ contentText ở server
-  contentHtml  String
   contentHash  String
   wordCount    Int
   lockMode     LockMode        @default(AUTO)
@@ -154,6 +159,7 @@ model Chapter {
   publishAt    DateTime?
   viewCount    BigInt          @default(0)
   unlocks      ChapterUnlock[]
+  readers      ReadingHistory[]
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 
@@ -175,6 +181,8 @@ model ChapterUnlock {
 
   @@index([chapterId, userId, expiresAt])
   @@index([chapterId, anonId, expiresAt])
+  /// Cho job dọn dòng hết hạn
+  @@index([expiresAt])
 }
 
 model Bookmark {
@@ -187,16 +195,19 @@ model Bookmark {
   @@id([userId, storyId])
 }
 
+/// Tiến độ đọc. Trỏ theo id chương: sắp xếp lại chương làm đổi số chương nhưng id giữ nguyên.
 model ReadingHistory {
-  userId        String
-  storyId       String
-  chapterNumber Int
-  updatedAt     DateTime @updatedAt
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  story         Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  userId    String
+  storyId   String
+  chapterId String?
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  chapter   Chapter? @relation(fields: [chapterId], references: [id], onDelete: SetNull)
 
   @@id([userId, storyId])
   @@index([userId, updatedAt(sort: Desc)])
+  @@index([chapterId])
 }
 
 model AdSlot {
@@ -210,4 +221,47 @@ model AdSlot {
   /// Cấu hình tùy provider: kích thước, ad unit path, nội dung banner demo...
   config    Json     @default("{}")
   updatedAt DateTime @updatedAt
+}
+
+/// Đường dẫn phụ cùng mở một truyện (slug cũ sau khi đổi, slug quảng bá). Web trả 301 về slug chính.
+model StorySlugAlias {
+  slug      String   @id
+  storyId   String
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([storyId])
+}
+
+/* ---------- Thống kê theo ngày ----------
+ * Sự kiện (lượt xem, hiển thị, nhấp) tăng trong Redis, job nền gộp xuống đây.
+ * Không bao giờ ghi từng sự kiện vào Postgres theo kiểu đồng bộ.
+ * Ngày tính theo giờ Việt Nam.
+ */
+
+model ChapterViewDaily {
+  date      DateTime @db.Date
+  chapterId String
+  /// Phi chuẩn hóa để truy vấn theo truyện không cần JOIN Chapter
+  storyId   String
+  views     Int      @default(0)
+
+  @@id([chapterId, date])
+  @@index([storyId, date])
+  @@index([date])
+}
+
+model AdStatDaily {
+  date        DateTime @db.Date
+  slotKey     String
+  impressions Int      @default(0)
+  clicks      Int      @default(0)
+
+  @@id([date, slotKey])
+}
+
+model UnlockStatDaily {
+  date    DateTime @id @db.Date
+  granted Int      @default(0)
+  noFill  Int      @default(0)
 }

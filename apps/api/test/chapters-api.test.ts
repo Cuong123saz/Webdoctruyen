@@ -100,8 +100,8 @@ describe('API chương: bulk, sắp xếp, xóa, mục lục, track-view', () =>
   });
 
   it('GET chương không còn tự tăng lượt xem', async () => {
-    const before = Number((await app.redis.hget('views:story', storyId)) ?? 0);
+    const before = JSON.stringify(await app.redis.hgetall('views:chapter'));
     await app.inject({ method: 'GET', url: `/stories/${slug}/chapters/1` });
-    expect(Number((await app.redis.hget('views:story', storyId)) ?? 0)).toBe(before);
+    expect(JSON.stringify(await app.redis.hgetall('views:chapter'))).toBe(before);
   });
 });

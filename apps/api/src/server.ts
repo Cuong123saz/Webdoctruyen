@@ -1,10 +1,10 @@
 import { buildApp } from './app.ts';
 import { loadEnv } from './config/env.ts';
-import { startViewFlusher } from './jobs/view-flusher.ts';
+import { startMaintenance } from './jobs/scheduler.ts';
 
 const env = loadEnv();
 const app = await buildApp(env);
-startViewFlusher(app);
+await startMaintenance(app);
 
 const shutdown = async (signal: string): Promise<void> => {
   app.log.info({ signal }, 'shutting down');

@@ -9,3 +9,8 @@ packages/db/src/generated
 apps/web/next-env.d.ts
 *.tsbuildinfo
 dump.rdb
+
+# Ảnh upload khi chạy local. Chỉ neo ở gốc repo và apps/api:
+# pattern trần "uploads/" sẽ nuốt luôn src/modules/uploads/ (mã nguồn).
+/uploads/
+/apps/api/uploads/
