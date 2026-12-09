@@ -3,7 +3,7 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import type { ChapterView, PublicAdSlot } from '@doc-truyen/shared';
 import { ChapterReader } from '@/components/reader/chapter-reader';
 import Script from 'next/script';
-import { AD_PROVIDER_NAME } from '@/lib/ads';
+import { AD_PROVIDER_NAME, pickCampaign } from '@/lib/ads';
 import { apiGet } from '@/lib/api-server';
 import { loadSiteSettings } from '@/lib/site-settings';
 
@@ -18,7 +18,12 @@ async function load(params: Props['params']) {
     apiGet<PublicAdSlot[]>('/ads/slots'),
     loadSiteSettings(),
   ]);
-  return { chapter, slots, adsenseClient: settings.adsenseClientId };
+  // Mỗi lượt tải trang chọn 1 chiến dịch cho mỗi vị trí: xoay vòng giữa các nhà tài trợ.
+  const rotated = slots.map((s) => {
+    const pick = pickCampaign(s.campaigns);
+    return { ...s, campaigns: pick ? [pick] : [] };
+  });
+  return { chapter, slots: rotated, adsenseClient: settings.adsenseClientId };
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

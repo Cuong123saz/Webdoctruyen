@@ -14,7 +14,7 @@ export default async function SettingsPage() {
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-bold">Cài đặt site</h1>
-        <p className="text-sm text-stone-500">Google Analytics 4: chỉ cần dán Measurement ID, hệ thống tự chèn đoạn gtag vào mọi trang công khai.</p>
+        <p className="text-sm text-stone-500">Google Analytics 4 và mã nhà xuất bản Google AdSense: chỉ cần dán mã, hệ thống tự chèn script vào mọi trang công khai. Thay đổi ở trang này có hiệu lực trong vòng 1 phút.</p>
       </header>
       <SettingsForm initial={settings} />
       <UnlockSettingsForm initial={unlock} />

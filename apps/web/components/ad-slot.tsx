@@ -1,15 +1,15 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import type { PublicAdSlot } from '@doc-truyen/shared';
+import type { PublicAdCampaign, PublicAdSlot } from '@doc-truyen/shared';
 import { ADSENSE_CLIENT_PATTERN } from '@doc-truyen/shared';
-import { displayConfig, type SlotDisplayConfig } from '@/lib/ads';
+import { AD_IMAGE_RE, displayConfig, type SlotDisplayConfig } from '@/lib/ads';
 
 const ADSENSE_CLIENT_RE = new RegExp(ADSENSE_CLIENT_PATTERN);
 import { api } from '@/lib/api-client';
 
-function track(slotKey: string, type: 'impression' | 'click'): void {
-  api('/ads/events', { method: 'POST', body: { slotKey, type } }).catch(() => undefined);
+function track(slotKey: string, type: 'impression' | 'click', campaignId?: string): void {
+  api('/ads/events', { method: 'POST', body: { slotKey, type, ...(campaignId && { campaignId }) } }).catch(() => undefined);
 }
 
 /**
@@ -37,7 +37,7 @@ export function AdSlot({
       (entries) => {
         if (!seen.current && entries.some((e) => e.isIntersecting && e.intersectionRatio >= 0.5)) {
           seen.current = true;
-          track(slot.key, 'impression');
+          track(slot.key, 'impression', slot.config.source === 'direct' ? slot.campaigns[0]?.id : undefined);
           io.disconnect();
         }
       },
@@ -53,8 +53,10 @@ export function AdSlot({
   const height = cfg.height ?? 90;
   const mobileHeight = cfg.mobileHeight ?? height;
   const client = adsenseClient && ADSENSE_CLIENT_RE.test(adsenseClient) ? adsenseClient : null;
-  // AdSense chưa có mã nhà xuất bản hoặc mã đơn vị: không vẽ gì, tránh khung trống.
+  // AdSense chưa có mã / quảng cáo trực tiếp không có chiến dịch trong lịch: không vẽ gì, tránh khung trống.
   if (cfg.source === 'adsense' && (!client || !cfg.adSlotId)) return null;
+  const campaign = slot.campaigns[0];
+  if (cfg.source === 'direct' && !campaign) return null;
 
   return (
     <aside
@@ -67,8 +69,8 @@ export function AdSlot({
       <div className="mb-1 text-center text-[10px] uppercase tracking-widest opacity-50">Quảng cáo</div>
       {cfg.source === 'adsense' && client && cfg.adSlotId ? (
         <AdsenseUnit client={client} slotId={cfg.adSlotId} width={cfg.width} />
-      ) : cfg.source === 'direct' ? (
-        <DirectAd slot={slot} cfg={cfg} />
+      ) : cfg.source === 'direct' && campaign ? (
+        <DirectAd slotKey={slot.key} campaign={campaign} cfg={cfg} />
       ) : (
         <DemoAd slot={slot} cfg={cfg} />
       )}
@@ -110,22 +112,33 @@ function DemoAd({ slot, cfg }: { slot: PublicAdSlot; cfg: SlotDisplayConfig }) {
 }
 
 /**
- * Quảng cáo bán trực tiếp. href trỏ về API của mình (/api/ads/click/:key): server đếm click rồi 302
- * tới link đích trong DB. rel="sponsored" theo yêu cầu của Google cho link trả phí (không truyền PageRank).
+ * Quảng cáo bán trực tiếp (một chiến dịch). href trỏ về API của mình: server đếm click rồi 302
+ * tới link đích trong DB. rel="sponsored" theo yêu cầu của Google cho link trả phí.
+ * Có ảnh mobile thì màn hình < 768px dùng ảnh đó (thường 320×100 hoặc 300×250), không co ảnh 728×90.
  */
-function DirectAd({ slot, cfg }: { slot: PublicAdSlot; cfg: SlotDisplayConfig }) {
-  const creative = cfg.imageUrl ? (
-    // Ảnh có thể ở domain ngoài (https) nên dùng <img>, không dùng next/image.
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={cfg.imageUrl} alt={cfg.sponsor ?? 'Quảng cáo'} loading="lazy" className="h-full w-full object-contain" />
-  ) : (
-    <TextCreative cfg={cfg} demo={false} />
-  );
-  const cls = `${boxClass} items-center justify-center border border-stone-200 bg-white text-stone-800`;
-  if (!cfg.hasLink) return <div className={cls} style={{ maxWidth: cfg.width }}>{creative}</div>;
+function DirectAd({ slotKey, campaign, cfg }: { slotKey: string; campaign: PublicAdCampaign; cfg: SlotDisplayConfig }) {
+  const desktop = campaign.imageUrl && AD_IMAGE_RE.test(campaign.imageUrl) ? campaign.imageUrl : null;
+  const mobile = campaign.mobileImageUrl && AD_IMAGE_RE.test(campaign.mobileImageUrl) ? campaign.mobileImageUrl : null;
+  const text = { ...cfg, label: undefined, sponsor: campaign.sponsor ?? undefined, cta: campaign.cta ?? undefined };
+  const img = desktop ?? mobile;
   return (
-    <a href={`/api/ads/click/${encodeURIComponent(slot.key)}`} target="_blank" rel="sponsored noopener" className={cls} style={{ maxWidth: cfg.width }}>
-      {creative}
+    <a
+      href={`/api/ads/click/${encodeURIComponent(slotKey)}/${encodeURIComponent(campaign.id)}`}
+      target="_blank"
+      rel="sponsored noopener"
+      className={`${boxClass} items-center justify-center border border-stone-200 bg-white text-stone-800`}
+      style={{ maxWidth: cfg.width }}
+    >
+      {img ? (
+        <picture className="h-full w-full">
+          {mobile && desktop && <source media="(max-width: 767px)" srcSet={mobile} />}
+          {/* Ảnh có thể ở domain ngoài (https) nên dùng <img>, không dùng next/image. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={img} alt={campaign.sponsor ?? 'Quảng cáo'} loading="lazy" className="h-full w-full object-contain" />
+        </picture>
+      ) : (
+        <TextCreative cfg={text} demo={false} />
+      )}
     </a>
   );
 }

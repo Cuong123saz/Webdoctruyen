@@ -11,7 +11,7 @@ const NAV: { href: string; label: string; permission: Permission }[] = [
   { href: '/admin/truyen', label: 'Truyện và chương', permission: 'stories:edit-own' },
   { href: '/admin/truyen/clone', label: 'Clone từ URL', permission: 'stories:clone' },
   { href: '/admin/nguoi-dung', label: 'Người dùng và vai trò', permission: 'users:manage' },
-  { href: '/admin/cai-dat', label: 'Cài đặt (Analytics)', permission: 'settings:manage' },
+  { href: '/admin/cai-dat', label: 'Cài đặt (Analytics, AdSense)', permission: 'settings:manage' },
   { href: '/admin/api', label: 'API và token', permission: 'tokens:manage-own' },
 ];
 
