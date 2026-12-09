@@ -142,19 +142,21 @@ Google Publisher Tag (rewarded ads trên web) **không có server-side verificat
 
 ## Đổi sang quảng cáo thật
 
-Mỗi vị trí (CMS → Quảng cáo → "Cài đặt nội dung") chọn một nguồn:
+Mỗi vị trí (CMS → Quảng cáo → "Chọn nguồn và kích thước") chọn một nguồn:
 
 | Nguồn | Nhập gì | Click đi đâu |
 | --- | --- | --- |
 | Demo | Chữ nhà tài trợ + nút | Không đi đâu (`#`) |
-| Trực tiếp | Ảnh banner (upload JPG/PNG/WebP), link đích `https://`, chữ nhà tài trợ, nút | `/api/ads/click/:slotKey` → API đếm click (1 lần/IP/30 giây) → 302 tới link lưu trong DB |
+| Trực tiếp | Một hoặc nhiều **chiến dịch**: ảnh máy tính, ảnh điện thoại (tùy chọn), link `https://`, ngày bắt đầu/kết thúc, trọng số xoay vòng | `/api/ads/click/:slotKey/:campaignId` → API đếm click (1 lần/IP/30 giây) → 302 tới link lưu trong DB |
 | Google AdSense | Mã đơn vị `data-ad-slot` (chỉ số) | Google xử lý, click xem trong tài khoản AdSense |
 
-AdSense cần thêm **mã nhà xuất bản** `ca-pub-…` ở CMS → Cài đặt. Site tự chèn `adsbygoogle.js` và tự sinh `/ads.txt`.
+Chiến dịch ngoài lịch chạy tự biến mất khỏi trang đọc, không cần ai nhớ tắt. Nhiều chiến dịch đang chạy cùng vị trí thì mỗi lượt tải trang chọn một theo trọng số. Mỗi chiến dịch có trang báo cáo theo ngày (hiển thị, nhấp, CTR) và nút tải CSV để gửi nhà tài trợ. Đổi nguồn của vị trí không xóa dữ liệu nguồn cũ.
+
+AdSense cần thêm **mã nhà xuất bản** ở CMS → Cài đặt (dán `pub-…` như AdSense hiển thị, hoặc `ca-pub-…`). Site tự chèn `adsbygoogle.js` và tự sinh `/ads.txt`.
 
 Vì sao làm vậy:
-- **Không open redirect**: `/ads/click/:slotKey` chỉ redirect tới URL admin đã lưu, không bao giờ nhận URL từ query string. API công khai `/ads/slots` cũng không trả `targetUrl`, nên click buộc phải đi qua server.
-- **Không XSS**: config quảng cáo là schema đóng (`additionalProperties: false`), mọi mã Google validate bằng regex ở API và kiểm tra lại ở web. Không có ô dán script.
+- **Không open redirect**: `/ads/click/:slotKey/:campaignId` chỉ redirect tới URL admin đã lưu, không bao giờ nhận URL từ query string. API công khai `/ads/slots` cũng không trả `targetUrl`, nên click buộc phải đi qua server.
+- **Không XSS**: config quảng cáo và chiến dịch là schema đóng (trường lạ bị ajv cắt bỏ trước khi vào handler), mọi mã Google validate bằng regex ở API và kiểm tra lại ở web. Không có ô dán script.
 
 Quảng cáo có thưởng (mở khóa chương) vẫn theo `NEXT_PUBLIC_AD_PROVIDER`: đặt `gpt` thì trang đọc tự nạp Google Publisher Tag và dùng `adUnitPath` của vị trí `reader.unlock`. AdSense không có rewarded cho web, cần Google Ad Manager. `apps/web/lib/ads/gpt-provider.ts` viết theo tài liệu nhưng **chưa kiểm thử với tài khoản thật**.
 

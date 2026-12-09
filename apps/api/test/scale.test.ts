@@ -111,11 +111,22 @@ describe('dữ liệu cho quy mô lớn', () => {
   describe('thống kê quảng cáo', () => {
     it('rollup ghi đè nên chạy lại nhiều lần vẫn đúng; ngày cũ đọc từ Postgres', async () => {
       const date = '2026-01-15';
-      await app.redis.hset(`ads:stats:${date}`, { 'reader.top:impression': '120', 'reader.top:click': '4', 'unlock:granted': '9', 'unlock:no_fill': '1' });
+      await app.redis.hset(`ads:stats:${date}`, {
+        'reader.top:impression': '120',
+        'reader.top:click': '4',
+        'c:camp_scale_1:impression': '80',
+        'c:camp_scale_1:click': '3',
+        'unlock:granted': '9',
+        'unlock:no_fill': '1',
+      });
       await rollupAdStats(app, date);
       await rollupAdStats(app, date);
       const row = await app.prisma.adStatDaily.findUniqueOrThrow({ where: { date_slotKey: { date: new Date(`${date}T00:00:00Z`), slotKey: 'reader.top' } } });
       expect([row.impressions, row.clicks]).toEqual([120, 4]);
+      // Bộ đếm theo chiến dịch không bị lẫn thành một "slot" tên c:...
+      const camp = await app.prisma.adCampaignStatDaily.findUniqueOrThrow({ where: { campaignId_date: { campaignId: 'camp_scale_1', date: new Date(`${date}T00:00:00Z`) } } });
+      expect([camp.impressions, camp.clicks]).toEqual([80, 3]);
+      expect(await app.prisma.adStatDaily.count({ where: { slotKey: { startsWith: 'c:' } } })).toBe(0);
 
       // Redis hết hạn: báo cáo vẫn còn
       await app.redis.del(`ads:stats:${date}`);

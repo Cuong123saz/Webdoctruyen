@@ -226,6 +226,33 @@ model AdSlot {
   /// Cấu hình tùy provider: kích thước, ad unit path, nội dung banner demo...
   config    Json     @default("{}")
   updatedAt DateTime @updatedAt
+  campaigns AdCampaign[]
+}
+
+/// Quảng cáo bán trực tiếp: một hợp đồng với nhà tài trợ, chạy trên một vị trí.
+/// Nhiều chiến dịch cùng vị trí thì xoay vòng theo trọng số. Ngoài [startsAt, endsAt) thì tự ngừng.
+model AdCampaign {
+  id             String    @id @default(cuid())
+  slotId         String
+  slot           AdSlot    @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  /// Tên nội bộ, vd "Nhà sách Ánh Dương - T12/2026"
+  name           String
+  sponsor        String?
+  cta            String?
+  imageUrl       String?
+  /// Ảnh riêng cho màn hình hẹp; trống thì dùng imageUrl
+  mobileImageUrl String?
+  /// Chỉ https, validate ở API. Không bao giờ gửi ra trình duyệt: click đi qua /ads/click
+  targetUrl      String
+  startsAt       DateTime?
+  endsAt         DateTime?
+  /// Trọng số xoay vòng: 2 thì hiện gấp đôi chiến dịch trọng số 1
+  weight         Int       @default(1)
+  enabled        Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([slotId])
 }
 
 /// Đường dẫn phụ cùng mở một truyện (slug cũ sau khi đổi, slug quảng bá). Web trả 301 về slug chính.
@@ -263,6 +290,15 @@ model AdStatDaily {
   clicks      Int      @default(0)
 
   @@id([date, slotKey])
+}
+
+model AdCampaignStatDaily {
+  date        DateTime @db.Date
+  campaignId  String
+  impressions Int      @default(0)
+  clicks      Int      @default(0)
+
+  @@id([campaignId, date])
 }
 
 model UnlockStatDaily {

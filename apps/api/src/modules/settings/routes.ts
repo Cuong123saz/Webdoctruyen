@@ -1,5 +1,5 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
-import { ErrorResponse, PublicSiteSettings, UnlockSettings, UpdateSiteSettingsBody } from '@doc-truyen/shared';
+import { ErrorResponse, normalizeAdsenseClient, PublicSiteSettings, UnlockSettings, UpdateSiteSettingsBody } from '@doc-truyen/shared';
 import { createUnlockSettings } from '../unlock/settings.ts';
 
 const CACHE_KEY = 'settings:public:v2';
@@ -32,7 +32,8 @@ export const settingsRoutes: FastifyPluginAsyncTypebox = async (app) => {
     async (request) => {
       const fields = [
         [GA_KEY, request.body.gaMeasurementId],
-        [ADSENSE_KEY, request.body.adsenseClientId],
+        // AdSense hiển thị "pub-…" còn thẻ script cần "ca-pub-…": nhận cả hai, lưu một dạng.
+        [ADSENSE_KEY, request.body.adsenseClientId ? normalizeAdsenseClient(request.body.adsenseClientId) : request.body.adsenseClientId],
       ] as const;
       const ops = [];
       for (const [key, value] of fields) {

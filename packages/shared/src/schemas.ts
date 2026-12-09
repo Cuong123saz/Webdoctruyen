@@ -89,16 +89,30 @@ export const LockedChapter = Type.Composite([
 export const ChapterView = Type.Union([UnlockedChapter, LockedChapter]);
 export type ChapterView = Static<typeof ChapterView>;
 
+/** Chiến dịch đang chạy gửi ra trình duyệt. KHÔNG có targetUrl: click đi qua /ads/click/:slotKey/:campaignId. */
+export const PublicAdCampaign = Type.Object({
+  id: Type.String(),
+  sponsor: Type.Union([Type.String(), Type.Null()]),
+  cta: Type.Union([Type.String(), Type.Null()]),
+  imageUrl: Type.Union([Type.String(), Type.Null()]),
+  mobileImageUrl: Type.Union([Type.String(), Type.Null()]),
+  weight: Type.Integer(),
+});
+export type PublicAdCampaign = Static<typeof PublicAdCampaign>;
+
 export const PublicAdSlot = Type.Object({
   key: Type.String(),
   format: AdFormat,
   device: AdDevice,
   config: Type.Record(Type.String(), Type.Unknown()),
+  /** Chỉ có phần tử khi nguồn là direct: các chiến dịch đang trong lịch chạy */
+  campaigns: Type.Array(PublicAdCampaign),
 });
 export type PublicAdSlot = Static<typeof PublicAdSlot>;
 
 export const AdEventBody = Type.Object({
   slotKey: Type.String({ minLength: 1, maxLength: 64 }),
+  campaignId: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
   type: Type.Union([Type.Literal('impression'), Type.Literal('click')]),
 });
 export type AdEventBody = Static<typeof AdEventBody>;
@@ -142,14 +156,20 @@ export type Me = Static<typeof Me>;
 /**
  * Nguồn quảng cáo của một vị trí:
  * - demo: khung mẫu để trình diễn, không link thật.
- * - direct: bán trực tiếp cho nhà tài trợ (ảnh + link đích). Click đi qua GET /ads/click/:slotKey để đếm.
+ * - direct: bán trực tiếp. Nội dung nằm ở các chiến dịch (AdCampaign) của vị trí, xoay vòng theo trọng số.
  * - adsense: Google AdSense, chỉ nhập mã đơn vị quảng cáo (data-ad-slot); mã nhà xuất bản ở Cài đặt.
  */
 export const AdSource = Type.Union([Type.Literal('demo'), Type.Literal('direct'), Type.Literal('adsense')]);
 export type AdSource = Static<typeof AdSource>;
 
-/** Mã nhà xuất bản AdSense: ca-pub- + 16 chữ số. */
+/** Mã nhà xuất bản AdSense đã chuẩn hóa: ca-pub- + 16 chữ số. */
 export const ADSENSE_CLIENT_PATTERN = '^ca-pub-[0-9]{16}$';
+/** Ô nhập nhận cả "pub-…" (AdSense hiển thị thế này) lẫn "ca-pub-…" (trong thẻ script). */
+export const ADSENSE_CLIENT_INPUT_PATTERN = '^(ca-)?pub-[0-9]{16}$';
+export function normalizeAdsenseClient(input: string): string {
+  const v = input.trim().toLowerCase();
+  return v.startsWith('ca-') ? v : `ca-${v}`;
+}
 /** data-ad-slot của AdSense: chỉ chữ số. */
 export const ADSENSE_SLOT_PATTERN = '^[0-9]{6,20}$';
 /** Ad unit path của Google Ad Manager: /networkCode/đơn-vị[/đơn-vị-con] */
@@ -161,7 +181,7 @@ export const AD_SLOT_KEY_PATTERN = '^[a-z0-9]+(?:[.-][a-z0-9]+)*$';
 /**
  * Cấu hình một vị trí quảng cáo. Danh sách trường đóng (additionalProperties: false):
  * không có trường nào nhận HTML/script, nên CMS không thể là cửa cho XSS.
- * Ràng buộc chéo (direct cần link, adsense cần mã) kiểm tra ở service.
+ * Đổi nguồn KHÔNG xóa dữ liệu nguồn khác (mã AdSense, chiến dịch) để chuyển qua lại không phải nhập lại.
  */
 export const AdSlotConfig = Type.Object(
   {
@@ -174,14 +194,71 @@ export const AdSlotConfig = Type.Object(
     label: Type.Optional(Type.String({ maxLength: 60 })),
     sponsor: Type.Optional(Type.String({ maxLength: 80 })),
     cta: Type.Optional(Type.String({ maxLength: 40 })),
-    imageUrl: Type.Optional(Type.String({ maxLength: 2000, pattern: '^(https://|/api/uploads/)' })),
-    targetUrl: Type.Optional(Type.String({ maxLength: 2000, pattern: AD_TARGET_URL_PATTERN })),
     adSlotId: Type.Optional(Type.String({ pattern: ADSENSE_SLOT_PATTERN })),
     adUnitPath: Type.Optional(Type.String({ maxLength: 300, pattern: GAM_AD_UNIT_PATTERN })),
   },
   { additionalProperties: false },
 );
 export type AdSlotConfig = Static<typeof AdSlotConfig>;
+
+const NullableText = (maxLength: number) => Type.Union([Type.String({ minLength: 1, maxLength }), Type.Null()]);
+const AdImageUrl = Type.Union([Type.String({ maxLength: 2000, pattern: '^(https://|/api/uploads/)' }), Type.Null()]);
+const DateTimeOrNull = Type.Union([Type.String({ format: 'date-time' }), Type.Null()]);
+
+/** running: đang hiện · scheduled: chưa tới ngày · ended: hết hạn · paused: admin tạm dừng */
+export const AdCampaignStatus = Type.Union([Type.Literal('running'), Type.Literal('scheduled'), Type.Literal('ended'), Type.Literal('paused')]);
+export type AdCampaignStatus = Static<typeof AdCampaignStatus>;
+
+export const AdminAdCampaign = Type.Object({
+  id: Type.String(),
+  slotId: Type.String(),
+  name: Type.String(),
+  sponsor: Type.Union([Type.String(), Type.Null()]),
+  cta: Type.Union([Type.String(), Type.Null()]),
+  imageUrl: Type.Union([Type.String(), Type.Null()]),
+  mobileImageUrl: Type.Union([Type.String(), Type.Null()]),
+  targetUrl: Type.String(),
+  startsAt: DateTimeOrNull,
+  endsAt: DateTimeOrNull,
+  weight: Type.Integer(),
+  enabled: Type.Boolean(),
+  status: AdCampaignStatus,
+  createdAt: Type.String({ format: 'date-time' }),
+});
+export type AdminAdCampaign = Static<typeof AdminAdCampaign>;
+
+const CampaignFields = {
+  name: Type.String({ minLength: 1, maxLength: 120 }),
+  sponsor: NullableText(80),
+  cta: NullableText(40),
+  imageUrl: AdImageUrl,
+  mobileImageUrl: AdImageUrl,
+  targetUrl: Type.String({ maxLength: 2000, pattern: AD_TARGET_URL_PATTERN }),
+  startsAt: DateTimeOrNull,
+  endsAt: DateTimeOrNull,
+  weight: Type.Integer({ minimum: 1, maximum: 100 }),
+  enabled: Type.Boolean(),
+};
+
+export const CreateAdCampaignBody = Type.Object(
+  {
+    name: CampaignFields.name,
+    targetUrl: CampaignFields.targetUrl,
+    sponsor: Type.Optional(CampaignFields.sponsor),
+    cta: Type.Optional(CampaignFields.cta),
+    imageUrl: Type.Optional(CampaignFields.imageUrl),
+    mobileImageUrl: Type.Optional(CampaignFields.mobileImageUrl),
+    startsAt: Type.Optional(CampaignFields.startsAt),
+    endsAt: Type.Optional(CampaignFields.endsAt),
+    weight: Type.Optional(CampaignFields.weight),
+    enabled: Type.Optional(CampaignFields.enabled),
+  },
+  { additionalProperties: false },
+);
+export type CreateAdCampaignBody = Static<typeof CreateAdCampaignBody>;
+
+export const UpdateAdCampaignBody = Type.Partial(Type.Object(CampaignFields, { additionalProperties: false }), { minProperties: 1 });
+export type UpdateAdCampaignBody = Static<typeof UpdateAdCampaignBody>;
 
 export const AdminAdSlot = Type.Object({
   id: Type.String(),
@@ -192,6 +269,7 @@ export const AdminAdSlot = Type.Object({
   device: AdDevice,
   config: Type.Record(Type.String(), Type.Unknown()),
   updatedAt: Type.String({ format: 'date-time' }),
+  campaigns: Type.Array(AdminAdCampaign),
 });
 export type AdminAdSlot = Static<typeof AdminAdSlot>;
 
@@ -371,6 +449,32 @@ export const AdStats = Type.Object({
 });
 export type AdStats = Static<typeof AdStats>;
 
+/** Số liệu theo ngày của một vị trí hoặc một chiến dịch. CTR = clicks / impressions. */
+export const AdDailyRow = Type.Object({
+  date: Type.String({ format: 'date' }),
+  impressions: Type.Integer(),
+  clicks: Type.Integer(),
+});
+export type AdDailyRow = Static<typeof AdDailyRow>;
+
+export const AdSlotHistory = Type.Object({
+  from: Type.String({ format: 'date' }),
+  to: Type.String({ format: 'date' }),
+  slots: Type.Array(Type.Object({ slotKey: Type.String(), days: Type.Array(AdDailyRow) })),
+});
+export type AdSlotHistory = Static<typeof AdSlotHistory>;
+
+export const AdCampaignReport = Type.Object({
+  campaign: AdminAdCampaign,
+  slotKey: Type.String(),
+  slotName: Type.String(),
+  from: Type.String({ format: 'date' }),
+  to: Type.String({ format: 'date' }),
+  days: Type.Array(AdDailyRow),
+  totals: Type.Object({ impressions: Type.Integer(), clicks: Type.Integer() }),
+});
+export type AdCampaignReport = Static<typeof AdCampaignReport>;
+
 /* ---------- Bổ sung: người dùng, cài đặt, token, chương nâng cao, clone ---------- */
 
 export const RoleSchema = Type.Union([Type.Literal('ADMIN'), Type.Literal('EDITOR'), Type.Literal('AUTHOR'), Type.Literal('READER')]);
@@ -417,7 +521,8 @@ export type PublicSiteSettings = Static<typeof PublicSiteSettings>;
 export const UpdateSiteSettingsBody = Type.Partial(
   Type.Object({
     gaMeasurementId: Type.Union([Type.String({ pattern: GA_MEASUREMENT_ID_PATTERN }), Type.Null()]),
-    adsenseClientId: Type.Union([Type.String({ pattern: ADSENSE_CLIENT_PATTERN }), Type.Null()]),
+    /** Nhận "pub-…" hoặc "ca-pub-…"; API lưu dạng ca-pub-… */
+    adsenseClientId: Type.Union([Type.String({ pattern: ADSENSE_CLIENT_INPUT_PATTERN }), Type.Null()]),
   }),
   { minProperties: 1 },
 );

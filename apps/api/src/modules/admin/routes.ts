@@ -1,6 +1,11 @@
 import { Type } from '@sinclair/typebox';
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import {
+  AdCampaignReport,
+  AdminAdCampaign,
+  AdSlotHistory,
+  CreateAdCampaignBody,
+  UpdateAdCampaignBody,
   AdminAdSlot,
   AdminChapter,
   AdminChapterDetail,
@@ -27,6 +32,7 @@ import {
 import type { FastifyRequest } from 'fastify';
 import { AppError } from '../../lib/errors.ts';
 import type { SessionUser } from '../../plugins/viewer.ts';
+import { campaignCsv, createCampaignsService, toAdminCampaign } from '../ads/campaigns.ts';
 import { createAdsService } from '../ads/service.ts';
 import { createChaptersService } from '../chapters/service.ts';
 import { createAdminService } from './service.ts';
@@ -59,6 +65,74 @@ export const adminRoutes: FastifyPluginAsyncTypebox = async (app) => {
     '/ad-slots/:id',
     { preHandler: need('ads:manage'), schema: { tags: ['admin-ads'], params: Id, body: UpdateAdSlotBody, response: { 200: AdminAdSlot, ...errors } } },
     (request) => service.updateAdSlot(request.params.id, request.body),
+  );
+
+  /* ---------- Chiến dịch quảng cáo trực tiếp ---------- */
+  const campaigns = createCampaignsService(app.prisma, ads);
+  const manageAds = { preHandler: need('ads:manage') };
+
+  app.post(
+    '/ad-slots/:id/campaigns',
+    { ...manageAds, schema: { tags: ['admin-ads'], params: Id, body: CreateAdCampaignBody, response: { 201: AdminAdCampaign, ...errors } } },
+    async (request, reply) => reply.status(201).send(await campaigns.create(request.params.id, request.body)),
+  );
+
+  app.patch(
+    '/ad-campaigns/:id',
+    { ...manageAds, schema: { tags: ['admin-ads'], params: Id, body: UpdateAdCampaignBody, response: { 200: AdminAdCampaign, ...errors } } },
+    (request) => campaigns.update(request.params.id, request.body),
+  );
+
+  app.delete(
+    '/ad-campaigns/:id',
+    { ...manageAds, schema: { tags: ['admin-ads'], params: Id, response: { 204: Type.Null(), ...errors } } },
+    async (request, reply) => {
+      await campaigns.remove(request.params.id);
+      return reply.status(204).send(null);
+    },
+  );
+
+  const Days = Type.Object({ days: Type.Integer({ minimum: 1, maximum: 366, default: 30 }) });
+
+  app.get(
+    '/ad-campaigns/:id/report',
+    {
+      preHandler: need('stats:view'),
+      schema: { tags: ['admin-ads'], description: 'Báo cáo theo ngày cho nhà tài trợ: hiển thị, nhấp.', params: Id, querystring: Days, response: { 200: AdCampaignReport, ...errors } },
+    },
+    async (request) => {
+      const c = await campaigns.get(request.params.id);
+      const days = await ads.campaignDays(c.id, request.query.days);
+      return {
+        campaign: toAdminCampaign(c),
+        slotKey: c.slot.key,
+        slotName: c.slot.name,
+        from: days[0]!.date,
+        to: days.at(-1)!.date,
+        days,
+        totals: { impressions: days.reduce((a, d) => a + d.impressions, 0), clicks: days.reduce((a, d) => a + d.clicks, 0) },
+      };
+    },
+  );
+
+  app.get(
+    '/ad-campaigns/:id/report.csv',
+    { preHandler: need('stats:view'), schema: { tags: ['admin-ads'], description: 'Báo cáo dạng CSV (mở bằng Excel).', params: Id, querystring: Days } },
+    async (request, reply) => {
+      const c = await campaigns.get(request.params.id);
+      const days = await ads.campaignDays(c.id, request.query.days);
+      // Tên file chỉ gồm ký tự an toàn: không ghép tên chiến dịch (chữ tự do) vào header.
+      return reply
+        .header('content-type', 'text/csv; charset=utf-8')
+        .header('content-disposition', `attachment; filename="bao-cao-quang-cao-${c.id}.csv"`)
+        .send(campaignCsv(c.name, days));
+    },
+  );
+
+  app.get(
+    '/stats/ads/history',
+    { preHandler: need('stats:view'), schema: { tags: ['admin-ads'], querystring: Days, response: { 200: AdSlotHistory, ...errors } } },
+    (request) => ads.slotHistory(request.query.days),
   );
 
   app.get(

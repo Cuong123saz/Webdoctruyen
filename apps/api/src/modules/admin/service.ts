@@ -20,7 +20,8 @@ import {
 import { randomBytes } from 'node:crypto';
 import { renderChapter, type Prisma, type PrismaClient } from '@doc-truyen/db';
 import { AppError, notFound } from '../../lib/errors.ts';
-import { isSafeTargetUrl, type AdsService } from '../ads/service.ts';
+import { toAdminCampaign } from '../ads/campaigns.ts';
+import type { AdsService } from '../ads/service.ts';
 import type { ChaptersService } from '../chapters/service.ts';
 import type { SessionUser } from '../../plugins/viewer.ts';
 
@@ -46,12 +47,10 @@ export function assertAdConfig(format: AdminAdSlot['format'], config: AdSlotConf
     throw new AppError(400, 'INVALID_AD_CONFIG', message);
   };
   if (format === 'REWARDED' && source !== 'demo') bad('Vị trí có thưởng dùng Google Ad Manager (adUnitPath), không chọn nguồn trực tiếp/AdSense');
-  if (source === 'direct') {
-    if (!config.targetUrl || !isSafeTargetUrl(config.targetUrl)) bad('Quảng cáo trực tiếp cần link đích https:// hợp lệ');
-    if (!config.imageUrl && !config.sponsor) bad('Quảng cáo trực tiếp cần ảnh banner hoặc tên nhà tài trợ');
-  }
   if (source === 'adsense' && !config.adSlotId) bad('Nguồn AdSense cần mã đơn vị quảng cáo (data-ad-slot)');
 }
+
+const SLOT_ORDER = ['reader.top', 'reader.mid', 'reader.bottom', 'reader.side', 'reader.unlock', 'home.top'];
 
 const storySelect = {
   id: true,
@@ -195,7 +194,7 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
     }
   }
 
-  function toAdminSlot(r: Prisma.AdSlotGetPayload<object>): AdminAdSlot {
+  function toAdminSlot(r: Prisma.AdSlotGetPayload<{ include: { campaigns: true } }>): AdminAdSlot {
     return {
       id: r.id,
       key: r.key,
@@ -205,6 +204,7 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
       device: r.device,
       config: (r.config ?? {}) as Record<string, unknown>,
       updatedAt: r.updatedAt.toISOString(),
+      campaigns: r.campaigns.map((c) => toAdminCampaign(c)),
     };
   }
 
@@ -224,8 +224,10 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
   const service = {
     /* ---------- Ad slots ---------- */
     async listAdSlots(): Promise<AdminAdSlot[]> {
-      const rows = await prisma.adSlot.findMany({ orderBy: { key: 'asc' } });
-      return rows.map(toAdminSlot);
+      const rows = await prisma.adSlot.findMany({ include: { campaigns: { orderBy: { createdAt: 'asc' } } } });
+      // Xếp theo thứ tự xuất hiện trên trang, không theo chữ cái
+      const pos = (key: string) => (SLOT_ORDER.indexOf(key) + 1 || SLOT_ORDER.length + 1);
+      return rows.sort((a, b) => pos(a.key) - pos(b.key) || a.key.localeCompare(b.key)).map(toAdminSlot);
     },
 
     async updateAdSlot(id: string, body: UpdateAdSlotBody): Promise<AdminAdSlot> {
@@ -238,7 +240,7 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
         assertAdConfig(exists.format, body.config);
         data.config = body.config as Prisma.InputJsonValue;
       }
-      const r = await prisma.adSlot.update({ where: { id }, data });
+      const r = await prisma.adSlot.update({ where: { id }, data, include: { campaigns: { orderBy: { createdAt: 'asc' } } } });
       await ads.invalidateSlots();
       return toAdminSlot(r);
     },

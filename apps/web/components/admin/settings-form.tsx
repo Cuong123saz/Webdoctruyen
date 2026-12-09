@@ -1,11 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { ADSENSE_CLIENT_PATTERN, GA_MEASUREMENT_ID_PATTERN, type PublicSiteSettings } from '@doc-truyen/shared';
+import { ADSENSE_CLIENT_INPUT_PATTERN, GA_MEASUREMENT_ID_PATTERN, normalizeAdsenseClient, type PublicSiteSettings } from '@doc-truyen/shared';
 import { api, ClientApiError } from '@/lib/api-client';
 
 const GA_RE = new RegExp(GA_MEASUREMENT_ID_PATTERN);
-const ADSENSE_RE = new RegExp(ADSENSE_CLIENT_PATTERN);
+const ADSENSE_RE = new RegExp(ADSENSE_CLIENT_INPUT_PATTERN);
 
 export function SettingsForm({ initial }: { initial: PublicSiteSettings }) {
   const [ga, setGa] = useState(initial.gaMeasurementId ?? '');
@@ -14,9 +14,11 @@ export function SettingsForm({ initial }: { initial: PublicSiteSettings }) {
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   const gaId = ga.trim().toUpperCase();
-  const adsenseId = adsense.trim().toLowerCase();
+  // AdSense hiển thị "pub-…", thẻ script cần "ca-pub-…": nhận cả hai, tự thêm "ca-".
+  const adsenseRaw = adsense.trim().toLowerCase();
+  const adsenseValid = adsenseRaw === '' || ADSENSE_RE.test(adsenseRaw);
+  const adsenseId = adsenseRaw && adsenseValid ? normalizeAdsenseClient(adsenseRaw) : adsenseRaw;
   const gaValid = gaId === '' || GA_RE.test(gaId);
-  const adsenseValid = adsenseId === '' || ADSENSE_RE.test(adsenseId);
 
   async function save() {
     setStatus(null);
@@ -53,14 +55,14 @@ export function SettingsForm({ initial }: { initial: PublicSiteSettings }) {
           <input
             value={adsense}
             onChange={(e) => setAdsense(e.target.value)}
-            placeholder="ca-pub-1234567890123456"
+            placeholder="pub-1234567890123456"
             className={`w-72 rounded-lg border px-3 py-2 font-mono ${adsenseValid ? 'border-stone-300' : 'border-red-400'}`}
             aria-invalid={!adsenseValid}
           />
           <span className="mt-1 block text-xs text-stone-500">
-            AdSense → Tài khoản → Thông tin tài khoản → Mã nhà xuất bản. Site tự chèn script AdSense và tự sinh /ads.txt. Mã từng vị trí nhập ở mục Quảng cáo.
+            AdSense → Tài khoản → Thông tin tài khoản → Mã nhà xuất bản. Dán nguyên "pub-…" là được. Site tự chèn script AdSense và tự sinh /ads.txt. Mã từng vị trí nhập ở mục Quảng cáo.
           </span>
-          {!adsenseValid && <span className="mt-1 block text-sm text-red-600">Mã phải có dạng ca-pub- và đúng 16 chữ số.</span>}
+          {!adsenseValid && <span className="mt-1 block text-sm text-red-600">Mã phải có dạng pub- (hoặc ca-pub-) và đúng 16 chữ số, vd pub-1234567890123456.</span>}
         </label>
 
         {status && <p className={`text-sm ${status.ok ? 'text-emerald-700' : 'text-red-600'}`} role="status">{status.text}</p>}
