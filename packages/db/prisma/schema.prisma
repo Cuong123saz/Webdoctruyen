@@ -116,6 +116,8 @@ model Story {
   aliases          StorySlugAlias[]
   /// URL gốc khi truyện được clone từ web khác; unique để không clone trùng
   sourceUrl        String?      @unique
+  /// Thời điểm chuyển vào thùng rác. null = đang hoạt động. Truyện trong thùng rác không hiện ra ngoài.
+  deletedAt        DateTime?
   viewCount        BigInt       @default(0)
   chapterCount     Int          @default(0)
   lastChapterAt    DateTime?
@@ -132,6 +134,7 @@ model Story {
 
   @@index([publishState, lastChapterAt(sort: Desc)])
   @@index([publishState, viewCount(sort: Desc)])
+  @@index([deletedAt, updatedAt(sort: Desc)])
 }
 
 model StoryGenre {
@@ -154,6 +157,8 @@ model Chapter {
   contentText  String
   contentHash  String
   wordCount    Int
+  /// Ảnh hiển thị ở đầu trang đọc chương (upload qua CMS hoặc URL https)
+  headerImageUrl String?
   lockMode     LockMode        @default(AUTO)
   publishState PublishState    @default(DRAFT)
   publishAt    DateTime?

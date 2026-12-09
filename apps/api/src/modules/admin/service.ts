@@ -8,7 +8,10 @@ import {
   type AdminChapterDetail,
   type AdminStory,
   type AdminStoryDetail,
+  type AdminStoryListQuery,
+  type AdminStoryPage,
   type CreateStoryBody,
+  type GenreOption,
   type UpdateAdSlotBody,
   type UpdateStoryBody,
   type UpsertChapterBody,
@@ -36,13 +39,20 @@ const storySelect = {
   id: true,
   slug: true,
   title: true,
+  coverUrl: true,
   status: true,
   publishState: true,
   freeChapterCount: true,
   chapterCount: true,
+  viewCount: true,
   sourceUrl: true,
+  publishedAt: true,
+  deletedAt: true,
+  createdAt: true,
   updatedAt: true,
   author: { select: { name: true } },
+  owner: { select: { displayName: true } },
+  genres: { select: { genre: { select: { name: true } } } },
 } satisfies Prisma.StorySelect;
 
 function toAdminStory(s: Prisma.StoryGetPayload<{ select: typeof storySelect }>): AdminStory {
@@ -51,13 +61,28 @@ function toAdminStory(s: Prisma.StoryGetPayload<{ select: typeof storySelect }>)
     slug: s.slug,
     title: s.title,
     authorName: s.author.name,
+    ownerName: s.owner?.displayName ?? null,
+    coverUrl: s.coverUrl,
+    genres: s.genres.map((g) => g.genre.name),
     status: s.status,
     publishState: s.publishState,
     freeChapterCount: s.freeChapterCount,
     chapterCount: s.chapterCount,
+    viewCount: Number(s.viewCount),
     sourceUrl: s.sourceUrl,
+    publishedAt: s.publishedAt?.toISOString() ?? null,
+    deletedAt: s.deletedAt?.toISOString() ?? null,
+    createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString(),
   };
+}
+
+/** Trường được phép sắp xếp. Map tường minh, không bao giờ đưa thẳng chuỗi từ query vào orderBy. */
+function storyOrderBy(sort: AdminStoryListQuery['sort'], order: AdminStoryListQuery['order']): Prisma.StoryOrderByWithRelationInput[] {
+  const primary: Prisma.StoryOrderByWithRelationInput =
+    sort === 'publishedAt' ? { publishedAt: { sort: order, nulls: 'last' } } : { [sort]: order };
+  // Thêm id để thứ tự ổn định khi trùng giá trị (phân trang không lặp/sót dòng).
+  return [primary, { id: order }];
 }
 
 const MAX_ALIASES = 20;
@@ -65,14 +90,10 @@ const MAX_ALIASES = 20;
 const storyDetailSelect = {
   ...storySelect,
   description: true,
-  coverUrl: true,
   seoTitle: true,
   seoDescription: true,
   skipIntro: true,
   youtubeAudioUrl: true,
-  publishedAt: true,
-  viewCount: true,
-  genres: { select: { genre: { select: { name: true } } } },
   aliases: { orderBy: { createdAt: 'asc' }, select: { slug: true } },
 } satisfies Prisma.StorySelect;
 
@@ -80,14 +101,10 @@ function toAdminStoryDetail(s: Prisma.StoryGetPayload<{ select: typeof storyDeta
   return {
     ...toAdminStory(s),
     description: s.description,
-    coverUrl: s.coverUrl,
-    genres: s.genres.map((g) => g.genre.name),
     seoTitle: s.seoTitle,
     seoDescription: s.seoDescription,
     skipIntro: s.skipIntro,
     youtubeAudioUrl: s.youtubeAudioUrl,
-    publishedAt: s.publishedAt?.toISOString() ?? null,
-    viewCount: Number(s.viewCount),
     aliases: s.aliases.map((a) => a.slug),
   };
 }
@@ -100,6 +117,7 @@ const chapterSelect = {
   lockMode: true,
   publishState: true,
   viewCount: true,
+  headerImageUrl: true,
   updatedAt: true,
 } satisfies Prisma.ChapterSelect;
 
@@ -205,13 +223,127 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
     },
 
     /* ---------- Stories ---------- */
-    async listStories(actor: SessionUser): Promise<AdminStory[]> {
-      const rows = await prisma.story.findMany({
-        where: can(actor.role, 'stories:edit-any') ? {} : { ownerId: actor.id },
-        orderBy: { updatedAt: 'desc' },
-        select: storySelect,
+    /**
+     * Danh sách truyện cho CMS: lọc, tìm, sắp xếp, phân trang ở DB.
+     * Người không có stories:edit-any chỉ thấy truyện của mình (lọc ở WHERE, không lọc sau khi lấy).
+     */
+    async listStories(actor: SessionUser, query: AdminStoryListQuery): Promise<AdminStoryPage> {
+      const and: Prisma.StoryWhereInput[] = [];
+      if (!can(actor.role, 'stories:edit-any')) and.push({ ownerId: actor.id });
+      if (query.view === 'active') and.push({ deletedAt: null });
+      if (query.view === 'trash') and.push({ deletedAt: { not: null } });
+      const q = query.q?.trim();
+      if (q) {
+        and.push({ OR: [{ title: { contains: q, mode: 'insensitive' } }, { slug: { contains: slugify(q) || q, mode: 'insensitive' } }] });
+      }
+      if (query.publishState) and.push({ publishState: query.publishState });
+      if (query.status) and.push({ status: query.status });
+      if (query.genre) and.push({ genres: { some: { genre: { slug: query.genre } } } });
+      const where: Prisma.StoryWhereInput = { AND: and };
+
+      const [total, rows] = await prisma.$transaction([
+        prisma.story.count({ where }),
+        prisma.story.findMany({
+          where,
+          orderBy: storyOrderBy(query.sort, query.order),
+          skip: (query.page - 1) * query.pageSize,
+          take: query.pageSize,
+          select: storySelect,
+        }),
+      ]);
+      return { items: rows.map(toAdminStory), total, page: query.page, pageSize: query.pageSize };
+    },
+
+    /** Thể loại cho bộ lọc "Danh mục". */
+    async listGenres(): Promise<GenreOption[]> {
+      return prisma.genre.findMany({ orderBy: { name: 'asc' }, select: { name: true, slug: true } });
+    },
+
+    /** Đưa vào thùng rác. Không xóa dữ liệu: slug vẫn giữ chỗ, khôi phục được. */
+    async trashStory(actor: SessionUser, id: string): Promise<AdminStory> {
+      const story = await storyForActor(actor, id);
+      const row = await prisma.story.update({ where: { id }, data: { deletedAt: new Date() }, select: storySelect });
+      await chapters.invalidateStory(story.slug);
+      return toAdminStory(row);
+    },
+
+    async restoreStory(actor: SessionUser, id: string): Promise<AdminStory> {
+      const story = await storyForActor(actor, id);
+      const row = await prisma.story.update({ where: { id }, data: { deletedAt: null }, select: storySelect });
+      await chapters.invalidateStory(story.slug);
+      return toAdminStory(row);
+    },
+
+    /** Xóa vĩnh viễn: chỉ cho truyện đã nằm trong thùng rác, tránh lỡ tay xóa truyện đang chạy. */
+    async purgeStory(actor: SessionUser, id: string): Promise<void> {
+      const story = await storyForActor(actor, id);
+      const row = await prisma.story.findUniqueOrThrow({ where: { id }, select: { deletedAt: true } });
+      if (!row.deletedAt) throw new AppError(409, 'NOT_IN_TRASH', 'Chỉ xóa vĩnh viễn được truyện đã ở trong thùng rác');
+      // ReadingHistory, Bookmark, Chapter, alias... đều onDelete: Cascade.
+      await prisma.story.delete({ where: { id } });
+      await chapters.invalidateStory(story.slug);
+    },
+
+    /**
+     * Nhân bản truyện thành bản nháp mới của người thao tác, chép cả chương (giữ trạng thái chương).
+     * Chép chương bằng INSERT ... SELECT trong DB: truyện vài nghìn chương cũng chỉ một câu lệnh.
+     */
+    async duplicateStory(actor: SessionUser, id: string): Promise<AdminStory> {
+      await storyForActor(actor, id);
+      const src = await prisma.story.findUniqueOrThrow({
+        where: { id },
+        select: {
+          title: true,
+          slug: true,
+          description: true,
+          coverUrl: true,
+          status: true,
+          freeChapterCount: true,
+          seoTitle: true,
+          seoDescription: true,
+          skipIntro: true,
+          youtubeAudioUrl: true,
+          authorId: true,
+          genres: { select: { genreId: true } },
+        },
       });
-      return rows.map(toAdminStory);
+      // Nhân bản từ một bản sao: bỏ hậu tố cũ để không thành "-ban-sao-ban-sao".
+      const rootSlug = src.slug.replace(/-ban-sao(?:-\d+)?$/, '');
+      const rootTitle = src.title.replace(/ \(bản sao\)$/, '');
+      const base = `${rootSlug.slice(0, 110)}-ban-sao`;
+      let slug = base;
+      for (let i = 2; await slugInUse(slug); i++) slug = `${base}-${i}`;
+
+      const copy = await prisma.$transaction(async (tx) => {
+        const created = await tx.story.create({
+          data: {
+            title: `${rootTitle} (bản sao)`.slice(0, 200),
+            slug,
+            description: src.description,
+            coverUrl: src.coverUrl,
+            status: src.status,
+            publishState: 'DRAFT',
+            freeChapterCount: src.freeChapterCount,
+            seoTitle: src.seoTitle,
+            seoDescription: src.seoDescription,
+            skipIntro: src.skipIntro,
+            youtubeAudioUrl: src.youtubeAudioUrl,
+            author: { connect: { id: src.authorId } },
+            owner: { connect: { id: actor.id } },
+            genres: { create: src.genres.map((g) => ({ genre: { connect: { id: g.genreId } } })) },
+          },
+          select: { id: true },
+        });
+        await tx.$executeRaw`
+          INSERT INTO "Chapter" ("id", "storyId", "number", "title", "contentText", "contentHash", "wordCount",
+                                 "headerImageUrl", "lockMode", "publishState", "publishAt", "createdAt", "updatedAt")
+          SELECT gen_random_uuid()::text, ${created.id}, "number", "title", "contentText", "contentHash", "wordCount",
+                 "headerImageUrl", "lockMode", "publishState", "publishAt", now(), now()
+          FROM "Chapter" WHERE "storyId" = ${id}`;
+        await refreshStoryCounters(tx, created.id);
+        return tx.story.findUniqueOrThrow({ where: { id: created.id }, select: storySelect });
+      }, { timeout: 60_000 });
+      return toAdminStory(copy);
     },
 
     async getStory(actor: SessionUser, id: string): Promise<AdminStoryDetail> {
@@ -245,6 +377,8 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
           status: body.status,
           publishState: body.publishState,
           freeChapterCount: body.freeChapterCount,
+          // Đăng ngay = ngày xuất bản là bây giờ, để cột "Đã xuất bản" có giá trị
+          publishedAt: body.publishState === 'PUBLISHED' ? new Date() : null,
           sourceUrl: extra.sourceUrl ?? null,
           owner: { connect: { id: actor.id } },
           author: {
@@ -265,6 +399,7 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
 
     async updateStory(actor: SessionUser, id: string, body: UpdateStoryBody): Promise<AdminStoryDetail> {
       const story = await storyForActor(actor, id);
+      const current = await prisma.story.findUniqueOrThrow({ where: { id }, select: { publishedAt: true } });
       const touchesPublish = body.publishState !== undefined || body.publishedAt !== undefined;
       if (touchesPublish && !can(actor.role, 'stories:publish')) {
         throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền đổi trạng thái đăng');
@@ -283,6 +418,8 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
         ...(publishedAt !== undefined && { publishedAt: publishedAt ? new Date(publishedAt) : null }),
         ...(newSlug && { slug: newSlug }),
       };
+      // Chuyển sang PUBLISHED mà chưa từng có ngày xuất bản: ghi nhận ngày đăng là bây giờ.
+      if (body.publishState === 'PUBLISHED' && publishedAt === undefined && !current.publishedAt) data.publishedAt = new Date();
       if (authorName !== undefined) {
         const authorSlug = slugify(authorName) || 'khong-ro';
         data.author = { connectOrCreate: { where: { slug: authorSlug }, create: { name: authorName.trim(), slug: authorSlug } } };
@@ -367,13 +504,14 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
 
     async createChapter(actor: SessionUser, storyId: string, body: UpsertChapterBody): Promise<AdminChapterDetail> {
       const result = await service.bulkCreateChapters(actor, storyId, {
-        chapters: [{ title: body.title, contentText: body.contentText, lockMode: body.lockMode }],
+        chapters: [{ title: body.title, contentText: body.contentText, lockMode: body.lockMode, headerImageUrl: body.headerImageUrl }],
         publishState: body.publishState,
       });
       const created = await prisma.chapter.findUniqueOrThrow({
         where: { storyId_number: { storyId, number: result.lastNumber ?? 0 } },
         select: { id: true },
       });
+
       return service.getChapter(actor, created.id);
     },
 
@@ -419,6 +557,7 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
               contentHash: c.hash,
               wordCount: c.wordCount,
               lockMode: c.lockMode ?? 'AUTO',
+              headerImageUrl: c.headerImageUrl ?? null,
               publishState: body.publishState,
             },
           });
@@ -452,6 +591,8 @@ export function createAdminService(prisma: PrismaClient, ads: AdsService, chapte
             wordCount: rendered.wordCount,
             lockMode: body.lockMode,
             publishState: body.publishState,
+            // undefined = giữ nguyên ảnh cũ; null = gỡ ảnh
+            ...(body.headerImageUrl !== undefined && { headerImageUrl: body.headerImageUrl }),
           },
         });
         await refreshStoryCounters(tx, chapter.storyId);

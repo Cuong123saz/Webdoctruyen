@@ -47,6 +47,7 @@ interface CachedChapter {
   number: number;
   title: string;
   wordCount: number;
+  headerImageUrl: string | null;
   lockMode: 'AUTO' | 'FREE' | 'LOCKED';
   paragraphs: string[];
   prevNumber: number | null;
@@ -111,7 +112,7 @@ export function createChaptersService(prisma: PrismaClient, redis: Redis, opts: 
     const [chapter, prev, next, total] = await Promise.all([
       prisma.chapter.findFirst({
         where: { ...published, number },
-        select: { id: true, number: true, title: true, wordCount: true, lockMode: true, contentText: true },
+        select: { id: true, number: true, title: true, wordCount: true, lockMode: true, contentText: true, headerImageUrl: true },
       }),
       prisma.chapter.findFirst({ where: { ...published, number: { lt: number } }, orderBy: { number: 'desc' }, select: { number: true } }),
       prisma.chapter.findFirst({ where: { ...published, number: { gt: number } }, orderBy: { number: 'asc' }, select: { number: true } }),
@@ -130,6 +131,7 @@ export function createChaptersService(prisma: PrismaClient, redis: Redis, opts: 
       number: chapter.number,
       title: chapter.title,
       wordCount: chapter.wordCount,
+      headerImageUrl: chapter.headerImageUrl,
       lockMode: chapter.lockMode,
       paragraphs: splitParagraphs(chapter.contentText),
       prevNumber: prev?.number ?? null,
@@ -167,6 +169,8 @@ export function createChaptersService(prisma: PrismaClient, redis: Redis, opts: 
       prevNumber: c.prevNumber,
       nextNumber: c.nextNumber,
       totalChapters: c.totalChapters,
+      // ?? null: bản cache tạo trước khi có cột này vẫn đúng schema response
+      headerImageUrl: c.headerImageUrl ?? null,
     };
   }
 

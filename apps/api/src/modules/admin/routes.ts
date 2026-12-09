@@ -6,6 +6,9 @@ import {
   AdminChapterDetail,
   AdminStory,
   AdminStoryDetail,
+  AdminStoryListQuery,
+  AdminStoryPage,
+  GenreOption,
   AddAliasBody,
   RandomAliasesBody,
   StoryAliases,
@@ -86,8 +89,58 @@ export const adminRoutes: FastifyPluginAsyncTypebox = async (app) => {
   );
 
   /* ---------- Truyện ---------- */
-  app.get('/stories', { preHandler: need('stories:edit-own'), schema: { tags: ['admin-stories'], response: { 200: Type.Array(AdminStory), ...errors } } }, (request) =>
-    service.listStories(actorOf(request)),
+  app.get(
+    '/stories',
+    {
+      preHandler: need('stories:edit-own'),
+      schema: {
+        tags: ['admin-stories'],
+        description: 'Danh sách truyện có phân trang. Tác giả chỉ thấy truyện của mình.',
+        querystring: AdminStoryListQuery,
+        response: { 200: AdminStoryPage, ...errors },
+      },
+    },
+    (request) => service.listStories(actorOf(request), request.query),
+  );
+
+  app.get('/genres', { preHandler: need('stories:edit-own'), schema: { tags: ['admin-stories'], response: { 200: Type.Array(GenreOption), ...errors } } }, () =>
+    service.listGenres(),
+  );
+
+  app.post(
+    '/stories/:id/duplicate',
+    {
+      preHandler: need('stories:create'),
+      schema: { tags: ['admin-stories'], description: 'Nhân bản truyện (kèm chương) thành bản nháp mới.', params: Id, response: { 201: AdminStory, ...errors } },
+    },
+    async (request, reply) => reply.status(201).send(await service.duplicateStory(actorOf(request), request.params.id)),
+  );
+
+  app.delete(
+    '/stories/:id',
+    {
+      preHandler: need('stories:delete'),
+      schema: { tags: ['admin-stories'], description: 'Đưa truyện vào thùng rác (ẩn khỏi web, khôi phục được).', params: Id, response: { 200: AdminStory, ...errors } },
+    },
+    (request) => service.trashStory(actorOf(request), request.params.id),
+  );
+
+  app.post(
+    '/stories/:id/restore',
+    { preHandler: need('stories:delete'), schema: { tags: ['admin-stories'], description: 'Khôi phục truyện từ thùng rác.', params: Id, response: { 200: AdminStory, ...errors } } },
+    (request) => service.restoreStory(actorOf(request), request.params.id),
+  );
+
+  app.delete(
+    '/stories/:id/permanent',
+    {
+      preHandler: need('stories:delete'),
+      schema: { tags: ['admin-stories'], description: 'Xóa vĩnh viễn truyện đang trong thùng rác.', params: Id, response: { 204: Type.Null(), ...errors } },
+    },
+    async (request, reply) => {
+      await service.purgeStory(actorOf(request), request.params.id);
+      return reply.status(204).send(null);
+    },
   );
 
   app.post(

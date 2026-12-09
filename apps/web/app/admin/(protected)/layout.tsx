@@ -21,7 +21,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (!can(me.role, 'admin:access')) redirect('/admin/login?denied=1');
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:grid-cols-[210px_1fr]">
+    <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 md:grid-cols-[210px_1fr]">
       <aside className="space-y-1 text-sm">
         <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-stone-500">Quản trị</p>
         {NAV.filter((n) => can(me.role, n.permission)).map((n) => (

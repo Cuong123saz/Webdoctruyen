@@ -23,8 +23,11 @@ export function detectImage(buf: Buffer): ImageKind | null {
   return null;
 }
 
+/** Loại ảnh upload → thư mục lưu. Danh sách đóng, không ghép chuỗi từ client vào đường dẫn. */
+const UPLOAD_FOLDERS = { cover: 'covers', chapter: 'chapters' } as const;
+
 /**
- * Upload ảnh bìa. Lưu qua Storage (local khi dev, S3/R2 khi production).
+ * Upload ảnh bìa truyện và ảnh đầu chương. Lưu qua Storage (local khi dev, S3/R2 khi production).
  * Driver local: API tự phục vụ /uploads/* với nosniff để trình duyệt không đoán kiểu file.
  */
 export const uploadsRoutes: FastifyPluginAsyncTypebox = async (app) => {
@@ -50,14 +53,15 @@ export const uploadsRoutes: FastifyPluginAsyncTypebox = async (app) => {
   }
 
   app.post(
-    '/admin/uploads/cover',
+    '/admin/uploads/:kind',
     {
       preHandler: app.requirePermission('stories:edit-own'),
       config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
       schema: {
         tags: ['admin-stories'],
         consumes: ['multipart/form-data'],
-        description: 'Upload ảnh bìa (JPG/PNG/WebP). Trả về URL công khai để gán vào coverUrl.',
+        description: 'Upload ảnh JPG/PNG/WebP. kind=cover cho ảnh bìa (coverUrl), kind=chapter cho ảnh đầu chương (headerImageUrl).',
+        params: Type.Object({ kind: Type.Union([Type.Literal('cover'), Type.Literal('chapter')]) }),
         response: { 201: Type.Object({ url: Type.String() }), 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 413: ErrorResponse },
       },
     },
@@ -75,7 +79,7 @@ export const uploadsRoutes: FastifyPluginAsyncTypebox = async (app) => {
       }
       const kind = detectImage(body);
       if (!kind) throw new AppError(400, 'UNSUPPORTED_IMAGE', 'Chỉ nhận ảnh JPG, PNG hoặc WebP');
-      const key = `covers/${randomBytes(12).toString('hex')}.${kind}`;
+      const key = `${UPLOAD_FOLDERS[request.params.kind]}/${randomBytes(12).toString('hex')}.${kind}`;
       const url = await storage.put(key, body, CONTENT_TYPE[kind]);
       return reply.status(201).send({ url });
     },

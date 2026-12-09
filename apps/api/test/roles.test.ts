@@ -26,14 +26,15 @@ describe('phân quyền, token, cài đặt', () => {
   }
 
   async function storyIdBySlug(as: Awaited<ReturnType<typeof login>>, slug: string) {
-    const list = (await as('GET', '/admin/stories')).json() as { id: string; slug: string }[];
-    return list.find((s) => s.slug === slug)?.id;
+    const list = (await as('GET', `/admin/stories?q=${slug}`)).json() as { items: { id: string; slug: string }[] };
+    return list.items.find((s) => s.slug === slug)?.id;
   }
 
   it('AUTHOR chỉ thấy và sửa truyện của mình, truyện người khác trả 404', async () => {
     const author = await login('tacgia@demo.local', 'tacgia12345');
-    const list = (await author('GET', '/admin/stories')).json() as { slug: string }[];
-    expect(list.map((s) => s.slug).sort()).toEqual(['mua-ha-khong-tro-lai', 'ngon-den-cuoi-pho']);
+    const list = (await author('GET', '/admin/stories')).json() as { items: { slug: string }[]; total: number };
+    expect(list.total).toBe(2);
+    expect(list.items.map((s) => s.slug).sort()).toEqual(['mua-ha-khong-tro-lai', 'ngon-den-cuoi-pho']);
 
     const admin = await login('admin@demo.local', 'admin12345');
     const otherId = await storyIdBySlug(admin, 'kiem-khach-song-hong');
@@ -49,7 +50,7 @@ describe('phân quyền, token, cài đặt', () => {
 
   it('EDITOR sửa được mọi truyện nhưng không vào được quảng cáo, người dùng, cài đặt', async () => {
     const editor = await login('editor@demo.local', 'editor12345');
-    expect(((await editor('GET', '/admin/stories')).json() as unknown[]).length).toBeGreaterThanOrEqual(4);
+    expect(((await editor('GET', '/admin/stories')).json() as { total: number }).total).toBeGreaterThanOrEqual(4);
     expect((await editor('GET', '/admin/ad-slots')).statusCode).toBe(403);
     expect((await editor('GET', '/admin/users')).statusCode).toBe(403);
     expect((await editor('PUT', '/admin/site-settings', { gaMeasurementId: 'G-ABC1234' })).statusCode).toBe(403);
