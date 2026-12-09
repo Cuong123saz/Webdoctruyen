@@ -119,9 +119,15 @@ describe('quảng cáo thật: trực tiếp + AdSense', () => {
     expect(Number(await app.redis.hget(key, 'home.top:click'))).toBe(before + 2);
   });
 
-  it('click slot không tồn tại / không phải direct / key bậy trả 404 hoặc 400, không redirect', async () => {
-    expect((await app.inject({ method: 'GET', url: '/ads/click/khong-co' })).statusCode).toBe(404);
-    expect((await app.inject({ method: 'GET', url: '/ads/click/reader.unlock' })).statusCode).toBe(404);
+  it('click slot không tồn tại / đã tắt / không phải direct: về trang chủ web, không ra JSON lỗi', async () => {
+    for (const key of ['khong-co', 'reader.unlock']) {
+      const res = await app.inject({ method: 'GET', url: `/ads/click/${key}` });
+      expect(res.statusCode, key).toBe(302);
+      expect(res.headers.location).toBe(`${app.config.WEB_ORIGIN}/`);
+    }
+    await call('PATCH', `/admin/ad-slots/${home.id}`, { enabled: false });
+    const off = await app.inject({ method: 'GET', url: '/ads/click/home.top' });
+    expect(off.headers.location).toBe(`${app.config.WEB_ORIGIN}/`);
     expect((await app.inject({ method: 'GET', url: `/ads/click/${encodeURIComponent('https://evil.com')}` })).statusCode).toBe(400);
   });
 

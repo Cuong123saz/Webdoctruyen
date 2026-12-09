@@ -84,7 +84,8 @@ function TextCreative({ cfg, demo }: { cfg: SlotDisplayConfig; demo: boolean }) 
   return (
     <span className={`flex h-full w-full px-5 ${tall ? 'flex-col items-center justify-center gap-6 text-center' : 'items-center justify-between gap-4 text-left'}`}>
       <span className="min-w-0">
-        <span className="block text-[11px] text-stone-500">{cfg.label ?? 'Quảng cáo'}{demo && ' · DEMO'}</span>
+        {/* Nhãn (vd "Banner 728×90") là ghi chú nội bộ cho khung demo, không bao giờ hiện cho quảng cáo thật. */}
+        {demo && <span className="block text-[11px] text-stone-500">{cfg.label ?? 'Quảng cáo'} · DEMO</span>}
         <span className="block truncate text-base font-semibold">{cfg.sponsor ?? 'Nhà tài trợ'}</span>
       </span>
       <span className="shrink-0 rounded-full bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white">{cfg.cta ?? 'Xem'}</span>

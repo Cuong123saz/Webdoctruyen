@@ -174,8 +174,9 @@ function SlotEditor({
     if (!rewarded) out.source = source;
     for (const k of NUMBER_KEYS) if (v(k)) out[k] = Number(v(k));
     // Chỉ gửi trường thuộc nguồn đang chọn: đổi nguồn thì dữ liệu nguồn cũ không còn lơ lửng trong DB.
-    const keep: (typeof TEXT_KEYS)[number][] = ['label'];
-    if (source === 'demo') keep.push('sponsor', 'cta');
+    // label là ghi chú cho khung demo: đổi sang nguồn thật thì bỏ, không để lộ ra trang đọc.
+    const keep: (typeof TEXT_KEYS)[number][] = [];
+    if (source === 'demo') keep.push('label', 'sponsor', 'cta');
     if (source === 'direct') keep.push('sponsor', 'cta', 'imageUrl', 'targetUrl');
     if (source === 'adsense') keep.push('adSlotId');
     if (rewarded) keep.push('adUnitPath');
@@ -237,6 +238,7 @@ function SlotEditor({
         <div className="grid gap-2 sm:grid-cols-2">
           {field('sponsor', 'Nhà tài trợ (chữ trên khung demo)')}
           {field('cta', 'Nút kêu gọi')}
+          {field('label', 'Nhãn nhỏ (chỉ hiện ở khung demo)', 'Banner 728×90')}
         </div>
       )}
 
