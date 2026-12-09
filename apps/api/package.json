@@ -16,12 +16,17 @@
     "@fastify/cors": "^11.4.3",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/swagger": "^9.9.6",
+    "@fastify/swagger-ui": "5.2.6",
     "@fastify/type-provider-typebox": "^5.2.0",
     "@sinclair/typebox": "^0.34.52",
     "argon2": "^0.45.2",
+    "bullmq": "5.81.6",
+    "cheerio": "1.2.0",
+    "domhandler": "5.0.3",
     "fastify": "^5.12.8",
     "fastify-plugin": "^5.1.0",
-    "ioredis": "^5.11.1"
+    "ioredis": "^5.11.1",
+    "undici": "^8.14.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

@@ -1,4 +1,4 @@
-import { isChapterLockedByRule, type ChapterView } from '@doc-truyen/shared';
+import { isChapterLockedByRule, type ChapterView, type StoryToc, type TrackViewResult } from '@doc-truyen/shared';
 import { splitParagraphs, type PrismaClient } from '@doc-truyen/db';
 import type { Redis } from 'ioredis';
 import { notFound } from '../../lib/errors.ts';
@@ -117,8 +117,47 @@ export function createChaptersService(prisma: PrismaClient, redis: Redis) {
           return { ...base(c), locked: true, preview: c.paragraphs.slice(0, PREVIEW_PARAGRAPHS) };
         }
       }
-      await countView(c);
       return { ...base(c), locked: false, paragraphs: c.paragraphs, unlockedUntil: unlockedUntil?.toISOString() ?? null };
+    },
+
+    /** Mục lục: số, tiêu đề, trạng thái khóa của mọi chương đã đăng. */
+    async toc(storySlug: string): Promise<StoryToc> {
+      const story = await prisma.story.findFirst({
+        where: { slug: storySlug, publishState: 'PUBLISHED' },
+        select: {
+          slug: true,
+          title: true,
+          freeChapterCount: true,
+          chapters: { where: { publishState: 'PUBLISHED' }, orderBy: { number: 'asc' }, select: { number: true, title: true, lockMode: true } },
+        },
+      });
+      if (!story) throw notFound('Truyện');
+      return {
+        storySlug: story.slug,
+        storyTitle: story.title,
+        chapters: story.chapters.map((c) => ({
+          number: c.number,
+          title: c.title,
+          locked: isChapterLockedByRule(c.lockMode, c.number, story.freeChapterCount),
+        })),
+      };
+    },
+
+    /**
+     * Ghi nhận lượt xem, mỗi người xem (user, token hoặc cookie ẩn danh) chỉ được tính
+     * một lần mỗi chương trong khoảng cooldown. SET NX bảo đảm nguyên tử.
+     * Chương khóa mà người xem chưa mở thì không tính.
+     */
+    async trackView(storySlug: string, number: number, viewer: Viewer, cooldownSeconds: number): Promise<TrackViewResult> {
+      const c = await loadChapter(storySlug, number);
+      if (isChapterLockedByRule(c.lockMode, c.number, c.freeChapterCount) && !(await findActiveUnlock(c.chapterId, viewer))) {
+        return { counted: false, cooldownSeconds };
+      }
+      const who = viewer.user?.id ?? viewer.anonId;
+      const ok = await redis.set(`view:cd:${c.chapterId}:${who}`, '1', 'EX', cooldownSeconds, 'NX');
+      if (ok !== 'OK') return { counted: false, cooldownSeconds };
+      await countView(c);
+      return { counted: true, cooldownSeconds };
     },
 
     /** Gọi sau mọi thay đổi chương/truyện để bỏ cache cũ của truyện đó. */

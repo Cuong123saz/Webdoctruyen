@@ -2,7 +2,10 @@ import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { buildApp } from '../src/app.ts';
 import { loadEnv } from '../src/config/env.ts';
 
-export async function createTestApp(overrides: Record<string, string> = {}): Promise<FastifyInstance> {
+export async function createTestApp(
+  overrides: Record<string, string> = {},
+  opts: { startWorkers?: boolean } = {},
+): Promise<FastifyInstance> {
   const env = loadEnv({
     NODE_ENV: 'test',
     DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://app:app@localhost:5432/doctruyen_test',
@@ -11,7 +14,7 @@ export async function createTestApp(overrides: Record<string, string> = {}): Pro
     UNLOCK_MIN_AD_SECONDS: '0',
     ...overrides,
   });
-  const app = await buildApp(env);
+  const app = await buildApp(env, { startWorkers: opts.startWorkers ?? false });
   await app.redis.flushdb();
   return app;
 }

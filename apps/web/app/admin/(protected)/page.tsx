@@ -1,8 +1,10 @@
 import type { AdminAdSlot, AdStats } from '@doc-truyen/shared';
 import { AdSlotsManager } from '@/components/admin/ad-slots-manager';
+import { requirePagePermission } from '@/lib/admin-session';
 import { apiGet } from '@/lib/api-server';
 
 export default async function AdminAdsPage() {
+  await requirePagePermission('ads:manage');
   const [slots, stats] = await Promise.all([apiGet<AdminAdSlot[]>('/admin/ad-slots'), apiGet<AdStats>('/admin/stats/ads')]);
   return (
     <div className="space-y-6">

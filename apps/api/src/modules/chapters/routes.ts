@@ -1,6 +1,6 @@
 import { Type } from '@sinclair/typebox';
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
-import { ChapterView, ErrorResponse } from '@doc-truyen/shared';
+import { ChapterView, ErrorResponse, StoryToc, TrackViewResult } from '@doc-truyen/shared';
 import { createChaptersService } from './service.ts';
 
 export const chaptersRoutes: FastifyPluginAsyncTypebox = async (app) => {
@@ -23,5 +23,33 @@ export const chaptersRoutes: FastifyPluginAsyncTypebox = async (app) => {
       reply.header('Cache-Control', 'private, no-store');
       return service.view(request.params.slug, request.params.number, request.viewer);
     },
+  );
+
+  app.get(
+    '/stories/:slug/chapters',
+    {
+      schema: {
+        tags: ['chapters'],
+        description: 'Mục lục chương để hiển thị điều hướng.',
+        params: Type.Object({ slug: Type.String({ minLength: 1, maxLength: 200 }) }),
+        response: { 200: StoryToc, 404: ErrorResponse },
+      },
+    },
+    async (request) => service.toc(request.params.slug),
+  );
+
+  app.post(
+    '/stories/:slug/chapters/:number/track-view',
+    {
+      config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['chapters'],
+        description: 'Ghi nhận lượt xem chương, mỗi người xem một lần trong thời gian cooldown.',
+        params: Type.Object({ slug: Type.String({ minLength: 1, maxLength: 200 }), number: Type.Integer({ minimum: 1 }) }),
+        response: { 200: TrackViewResult, 404: ErrorResponse },
+      },
+    },
+    async (request) =>
+      service.trackView(request.params.slug, request.params.number, request.viewer, app.config.VIEW_COOLDOWN_SECONDS),
   );
 };

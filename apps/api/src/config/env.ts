@@ -15,6 +15,11 @@ const EnvSchema = Type.Object({
   UNLOCK_MIN_AD_SECONDS: Type.Integer({ minimum: 0, default: 5 }),
   UNLOCK_MAX_PER_HOUR: Type.Integer({ minimum: 1, default: 30 }),
   LOG_LEVEL: Type.String({ default: 'info' }),
+  VIEW_COOLDOWN_SECONDS: Type.Integer({ minimum: 1, default: 1800 }),
+  /** Chỉ bật trong test: cho phép clone từ địa chỉ nội bộ (localhost). Production luôn false. */
+  CLONE_ALLOW_PRIVATE_HOSTS: Type.Boolean({ default: false }),
+  CLONE_MAX_CHAPTERS: Type.Integer({ minimum: 1, maximum: 2000, default: 300 }),
+  CLONE_REQUEST_DELAY_MS: Type.Integer({ minimum: 0, default: 500 }),
 });
 
 export type Env = Static<typeof EnvSchema>;

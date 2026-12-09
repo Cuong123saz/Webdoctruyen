@@ -3,6 +3,7 @@ import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { Env } from './config/env.ts';
 import { errorsPlugin } from './plugins/errors.ts';
@@ -14,8 +15,12 @@ import { authRoutes } from './modules/auth/routes.ts';
 import { chaptersRoutes } from './modules/chapters/routes.ts';
 import { storiesRoutes } from './modules/stories/routes.ts';
 import { unlockRoutes } from './modules/unlock/routes.ts';
+import { cloneRoutes } from './modules/clone/routes.ts';
+import { settingsRoutes } from './modules/settings/routes.ts';
+import { tokensRoutes } from './modules/tokens/routes.ts';
+import { usersRoutes } from './modules/users/routes.ts';
 
-export async function buildApp(env: Env): Promise<FastifyInstance> {
+export async function buildApp(env: Env, opts: { startWorkers?: boolean } = {}): Promise<FastifyInstance> {
   const app = Fastify({
     logger:
       env.NODE_ENV === 'test'
@@ -34,7 +39,18 @@ export async function buildApp(env: Env): Promise<FastifyInstance> {
   await app.register(cookie, { secret: env.COOKIE_SECRET });
   await app.register(cors, { origin: env.WEB_ORIGIN, credentials: true });
   await app.register(rateLimit, { global: false, redis: app.redis });
-  await app.register(swagger, { openapi: { info: { title: 'Doc Truyen API', version: '0.1.0' } } });
+  await app.register(swagger, {
+    openapi: {
+      info: { title: 'Doc Truyen API', version: '0.2.0', description: 'Xác thực: cookie phiên (web) hoặc header `Authorization: Bearer dt_...` (tạo token ở trang Quản trị → API và token).' },
+      servers: [
+        { url: '/api', description: 'Qua web (cùng domain, khuyên dùng)' },
+        { url: '/', description: 'Gọi thẳng API' },
+      ],
+      components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+      security: [{ bearer: [] }],
+    },
+  });
+  await app.register(swaggerUi, { routePrefix: '/docs', uiConfig: { docExpansion: 'list', persistAuthorization: true } });
   await app.register(viewerPlugin);
 
   app.get('/health', { schema: { hide: true } }, async () => {
@@ -49,7 +65,11 @@ export async function buildApp(env: Env): Promise<FastifyInstance> {
   await app.register(adsRoutes);
   await app.register(unlockRoutes);
   await app.register(authRoutes);
+  await app.register(settingsRoutes);
   await app.register(adminRoutes, { prefix: '/admin' });
+  await app.register(usersRoutes, { prefix: '/admin' });
+  await app.register(tokensRoutes, { prefix: '/me' });
+  await app.register(cloneRoutes, { prefix: '/admin', startWorker: opts.startWorkers ?? true });
 
   return app;
 }

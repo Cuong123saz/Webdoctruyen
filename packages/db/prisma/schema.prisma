@@ -57,6 +57,29 @@ model User {
   bookmarks    Bookmark[]
   history      ReadingHistory[]
   unlocks      ChapterUnlock[]
+  apiTokens    ApiToken[]
+}
+
+/// Token API dạng Bearer. Chỉ lưu SHA-256 của token, token gốc chỉ hiện một lần khi tạo.
+model ApiToken {
+  id         String    @id @default(cuid())
+  name       String
+  prefix     String
+  tokenHash  String    @unique
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}
+
+/// Cài đặt site dạng key/value, giá trị đã được validate ở API trước khi lưu.
+model SiteSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
 }
 
 model Author {
@@ -84,6 +107,8 @@ model Story {
   freeChapterCount Int          @default(20)
   seoTitle         String?
   seoDescription   String?
+  /// URL gốc khi truyện được clone từ web khác; unique để không clone trùng
+  sourceUrl        String?      @unique
   viewCount        BigInt       @default(0)
   chapterCount     Int          @default(0)
   lastChapterAt    DateTime?

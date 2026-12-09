@@ -1,4 +1,4 @@
-# Đọc Truyện — bản demo giai đoạn 1
+# Đọc Truyện — bản demo
 
 Website đọc truyện chữ có module quảng cáo độc lập và **mở khóa chương bằng quảng cáo có thưởng**.
 Đây là bản demo cho khách hàng: quảng cáo chạy bằng provider giả (`mock`), chưa nối mạng quảng cáo thật.
@@ -15,13 +15,19 @@ Website đọc truyện chữ có module quảng cáo độc lập và **mở kh
 | Quảng cáo | 6 vị trí: đầu trang, giữa chương, cuối chương, bên cạnh (desktop), trang chủ, có thưởng. Giữ sẵn chiều cao để chữ không nhảy, đếm hiển thị/nhấp |
 | Mở khóa chương | Chương sau `freeChapterCount` bị khóa. Xem quảng cáo có thưởng → server xác minh phiên → mở 24 giờ, nội dung hiện tại chỗ |
 | Quản trị (`/admin`) | Bật/tắt từng vị trí, chọn thiết bị, sửa nhà tài trợ/nút; thống kê trong ngày; tạo truyện; soạn/sửa chương có xem trước và tự lưu nháp |
-| API | Fastify 5 + TypeBox, mọi route có schema, lỗi trả về `{ statusCode, code, message }`, rate limit, session Redis, OpenAPI tại `/openapi.json` |
+| Phân quyền | 4 vai trò Quản trị viên / Biên tập viên / Tác giả / Độc giả, kiểm tra ở API cho từng route. Tác giả chỉ thấy truyện của mình (truyện người khác trả 404). Trang **Người dùng và vai trò** có bảng quyền và đổi vai trò, có hiệu lực ngay |
+| Google Analytics | Trang **Cài đặt**: chỉ nhập Measurement ID `G-XXXX`, hệ thống tự sinh gtag. Không có ô dán script tùy ý (chống XSS) |
+| Chương | Nhập nhiều chương một lần (dán văn bản, tự tách theo dòng "Chương N"), sắp xếp lại bằng nút ↑ ↓, xóa chương thì các chương sau tự dồn số. Mục lục và prev/next qua API |
+| Lượt xem | `POST …/track-view` sau 5 giây đọc; mỗi người đọc chỉ tính 1 lần mỗi chương trong `VIEW_COOLDOWN_SECONDS` (mặc định 30 phút) |
+| API token | Trang **API và token**: tạo token Bearer (`dt_…`, chỉ hiện một lần, DB chỉ lưu hash), thu hồi, bảng endpoint. Swagger UI tại `/docs` |
+| Clone từ URL | Dán link trang truyện → hàng đợi BullMQ tải từng chương, lưu thành truyện **Nháp**. Chặn SSRF (IP nội bộ, metadata cloud), giới hạn redirect, kích thước, số chương. Xem phần bản quyền bên dưới |
+| API | Fastify 5 + TypeBox, mọi route có schema, lỗi trả về `{ statusCode, code, message }`, rate limit, session Redis, OpenAPI tại `/docs/json` |
 
 Ảnh chụp màn hình: [docs/screenshots](docs/screenshots).
 
 ## Chạy local
 
-Yêu cầu: Node 22+, pnpm 10, PostgreSQL 16, Redis 7 (hoặc Docker).
+Yêu cầu: Node 22.19+, pnpm 10, PostgreSQL 16, Redis 7 (hoặc Docker).
 
 ```bash
 cp .env.example .env
@@ -32,7 +38,14 @@ pnpm db:seed           # 4 truyện demo, 6 slot quảng cáo, tài khoản admi
 pnpm dev               # API :4000, web :3000
 ```
 
-Mở http://localhost:3000. Quản trị: http://localhost:3000/admin, đăng nhập `admin@demo.local` / `admin12345`.
+Mở http://localhost:3000. Quản trị: http://localhost:3000/admin.
+
+| Tài khoản | Mật khẩu | Vai trò |
+| --- | --- | --- |
+| `admin@demo.local` | `admin12345` | Quản trị viên |
+| `editor@demo.local` | `editor12345` | Biên tập viên |
+| `tacgia@demo.local` | `tacgia12345` | Tác giả (chủ truyện của Lam Phong) |
+| `docgia@demo.local` | `docgia12345` | Độc giả (không vào được quản trị) |
 
 Kịch bản demo cho khách:
 
@@ -41,12 +54,14 @@ Kịch bản demo cho khách:
 3. Vào chương 21 → chương bị khóa, chỉ hiện 3 đoạn đầu.
 4. Bấm **Xem quảng cáo để đọc tiếp** → quảng cáo 5 giây → **Nhận thưởng** → chương mở ngay tại chỗ.
 5. Vào `/admin`, tắt "Quảng cáo giữa chương" → tải lại trang đọc, quảng cáo đó biến mất. Số lượt mở khóa tăng.
+6. Đăng nhập `tacgia@demo.local` → menu chỉ còn "Truyện và chương" và "API và token", chỉ thấy 2 truyện của mình.
+7. Admin → **API và token** → tạo token → thử `curl -H "Authorization: Bearer dt_…" http://localhost:3000/api/admin/stories`.
 
 ## Kiểm thử
 
 ```bash
 pnpm typecheck
-pnpm --filter @doc-truyen/api test   # 19 test, chạy trên DB riêng doctruyen_test
+pnpm --filter @doc-truyen/api test   # 44 test, chạy trên DB riêng doctruyen_test
 ```
 
 Test dùng database `TEST_DATABASE_URL` (mặc định `postgresql://app:app@localhost:5432/doctruyen_test`) và Redis DB 15, không đụng dữ liệu dev. Tạo DB test một lần: `createdb -O app doctruyen_test`.
@@ -54,10 +69,10 @@ Test dùng database `TEST_DATABASE_URL` (mặc định `postgresql://app:app@loc
 ## Cấu trúc
 
 ```
-apps/api       Fastify: modules/{stories,chapters,ads,unlock,auth,admin}, plugins, jobs
+apps/api       Fastify: modules/{stories,chapters,ads,unlock,auth,admin,users,tokens,settings,clone}, plugins, jobs
 apps/web       Next.js 16 App Router + Tailwind 4; /api/* được rewrite sang Fastify
 packages/db    Prisma 7 schema, migration, seed, hàm renderChapter
-packages/shared TypeBox schema + type dùng chung API và web, luật khóa chương
+packages/shared TypeBox schema + type dùng chung API và web, luật khóa chương, bảng phân quyền
 ```
 
 Trình duyệt chỉ gọi `/api/*` cùng domain, Next chuyển tiếp sang Fastify. Nhờ vậy cookie (`aid` ẩn danh, `sid` đăng nhập) là first-party, không cần CORS với credentials.
@@ -72,6 +87,18 @@ Trình duyệt chỉ gọi `/api/*` cùng domain, Next chuyển tiếp sang Fast
 
 Giới hạn đã biết: trên web, sự kiện nhận thưởng xảy ra ở trình duyệt nên người rành kỹ thuật có thể gọi giả bước 4. Rate limit và thời gian tối thiểu giới hạn thiệt hại; không chặn tuyệt đối được.
 
+## Phân quyền
+
+Bảng quyền nằm ở `packages/shared/src/permissions.ts`. Mỗi route admin khai báo đúng một quyền qua `app.requirePermission('…')`. Web chỉ dùng bảng này để ẩn menu, không thay cho kiểm tra ở API. Token API mang đúng quyền của người tạo, nhưng không được dùng token để tạo token khác.
+
+## Clone truyện và rủi ro bản quyền
+
+> **Lưu ý:** Clone truyện từ site khác mà chưa được chủ sở hữu cho phép là vi phạm bản quyền (Luật SHTT Việt Nam, DMCA nếu có người dùng quốc tế). Rủi ro thực tế: bị gửi yêu cầu gỡ, Google hạ thứ hạng hoặc gỡ khỏi kết quả tìm kiếm, và **Google AdSense / Ad Manager có thể khóa tài khoản quảng cáo**, tức mất nguồn thu chính của site. Một số site nguồn cũng cấm thu thập dữ liệu trong điều khoản sử dụng.
+
+Hệ thống giảm rủi ro bằng cách: bắt người clone tích xác nhận đã có quyền, lưu `sourceUrl` để truy vết, truyện clone luôn ở trạng thái Nháp, chỉ Biên tập viên trở lên được clone. Quyết định đăng lại vẫn là trách nhiệm của chủ site.
+
+Kỹ thuật: `apps/api/src/lib/safe-fetch.ts` chặn IP nội bộ ngay lúc kết nối (chống DNS rebinding), chỉ cho http/https, tối đa 3 redirect, 3 MB mỗi trang. Bộ tách nội dung (`modules/clone/extract.ts`) dùng heuristic chung, site có cấu trúc lạ có thể tách sai và cần thêm selector riêng.
+
 ## Đổi sang quảng cáo thật
 
 Đặt `NEXT_PUBLIC_AD_PROVIDER=gpt`, nạp script Google Publisher Tag ở layout và điền `adUnitPath` vào `config` của slot trong admin. `apps/web/lib/ads/gpt-provider.ts` đã viết theo tài liệu GPT rewarded ads nhưng **chưa kiểm thử với tài khoản thật**. Cần tài khoản Google Ad Manager đủ điều kiện.
@@ -79,7 +106,8 @@ Giới hạn đã biết: trên web, sự kiện nhận thưởng xảy ra ở t
 ## Chưa làm (theo lộ trình)
 
 - Ô soạn chương đang là văn bản thuần, TipTap ở giai đoạn 3; chưa nhập TXT/DOCX, chưa hẹn giờ đăng.
-- Chưa có đăng ký tài khoản độc giả, tủ truyện, tìm kiếm (giai đoạn 2). Lịch sử đọc đang lưu ở trình duyệt.
+- API đăng ký độc giả đã có (`POST /auth/register`, luôn tạo vai trò Độc giả), chưa có trang đăng ký trên web. Chưa có tủ truyện, tìm kiếm (giai đoạn 2). Lịch sử đọc đang lưu ở trình duyệt.
+- Sắp xếp chương bằng nút ↑ ↓; kéo thả để sau.
 - Chưa upload ảnh bìa lên S3; bìa đang sinh từ tên truyện.
-- Gom lượt đọc dùng `setInterval` trong API; chuyển sang BullMQ khi chạy nhiều instance.
+- Gom lượt đọc dùng `setInterval` trong API; chuyển sang BullMQ repeatable job khi chạy nhiều instance. Worker clone đang chạy chung process với API.
 - API chạy bằng `tsx` thay vì build ra JS; đủ cho demo, cần bước build trước khi lên production.

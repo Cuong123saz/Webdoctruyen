@@ -38,7 +38,15 @@ export default function LoginPage() {
         <button disabled={pending} className="w-full rounded-lg bg-brand-600 py-2.5 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
           {pending ? 'Đang đăng nhập…' : 'Đăng nhập'}
         </button>
-        <p className="text-xs text-stone-500">Tài khoản demo: admin@demo.local / admin12345</p>
+        <div className="space-y-1 text-xs text-stone-500">
+          <p>Tài khoản demo (email / mật khẩu):</p>
+          <ul className="space-y-0.5 font-mono">
+            <li>admin@demo.local / admin12345</li>
+            <li>editor@demo.local / editor12345</li>
+            <li>tacgia@demo.local / tacgia12345</li>
+            <li>docgia@demo.local / docgia12345 <span className="font-sans">(không vào được quản trị)</span></li>
+          </ul>
+        </div>
       </form>
     </main>
   );

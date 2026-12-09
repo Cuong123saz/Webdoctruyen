@@ -148,7 +148,9 @@ export const AdminStory = Type.Object({
   status: StoryStatus,
   publishState: PublishState,
   freeChapterCount: Type.Integer(),
+  /** Chỉ đếm chương đã đăng */
   chapterCount: Type.Integer(),
+  sourceUrl: Type.Union([Type.String(), Type.Null()]),
   updatedAt: Type.String({ format: 'date-time' }),
 });
 export type AdminStory = Static<typeof AdminStory>;
@@ -211,3 +213,120 @@ export const AdStats = Type.Object({
   unlocks: Type.Object({ granted: Type.Integer(), noFill: Type.Integer() }),
 });
 export type AdStats = Static<typeof AdStats>;
+
+/* ---------- Bổ sung: người dùng, cài đặt, token, chương nâng cao, clone ---------- */
+
+export const RoleSchema = Type.Union([Type.Literal('ADMIN'), Type.Literal('EDITOR'), Type.Literal('AUTHOR'), Type.Literal('READER')]);
+
+export const RegisterBody = Type.Object({
+  email: Type.String({ format: 'email', maxLength: 200 }),
+  password: Type.String({ minLength: 8, maxLength: 200 }),
+  displayName: Type.String({ minLength: 2, maxLength: 60 }),
+});
+export type RegisterBody = Static<typeof RegisterBody>;
+
+export const AdminUser = Type.Object({
+  id: Type.String(),
+  email: Type.String(),
+  displayName: Type.String(),
+  role: RoleSchema,
+  storyCount: Type.Integer(),
+  createdAt: Type.String({ format: 'date-time' }),
+});
+export type AdminUser = Static<typeof AdminUser>;
+
+export const CreateUserBody = Type.Object({
+  email: Type.String({ format: 'email', maxLength: 200 }),
+  password: Type.String({ minLength: 8, maxLength: 200 }),
+  displayName: Type.String({ minLength: 2, maxLength: 60 }),
+  role: RoleSchema,
+});
+export type CreateUserBody = Static<typeof CreateUserBody>;
+
+export const UpdateUserRoleBody = Type.Object({ role: RoleSchema });
+export type UpdateUserRoleBody = Static<typeof UpdateUserRoleBody>;
+
+/** Chỉ nhận Measurement ID của GA4, không nhận script tùy ý (chống XSS). */
+export const GA_MEASUREMENT_ID_PATTERN = '^G-[A-Z0-9]{4,16}$';
+
+export const PublicSiteSettings = Type.Object({
+  gaMeasurementId: Type.Union([Type.String(), Type.Null()]),
+});
+export type PublicSiteSettings = Static<typeof PublicSiteSettings>;
+
+export const UpdateSiteSettingsBody = Type.Object({
+  gaMeasurementId: Type.Union([Type.String({ pattern: GA_MEASUREMENT_ID_PATTERN }), Type.Null()]),
+});
+export type UpdateSiteSettingsBody = Static<typeof UpdateSiteSettingsBody>;
+
+export const ApiTokenInfo = Type.Object({
+  id: Type.String(),
+  name: Type.String(),
+  prefix: Type.String(),
+  lastUsedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+  createdAt: Type.String({ format: 'date-time' }),
+});
+export type ApiTokenInfo = Static<typeof ApiTokenInfo>;
+
+export const CreatedApiToken = Type.Composite([ApiTokenInfo, Type.Object({ token: Type.String() })]);
+export type CreatedApiToken = Static<typeof CreatedApiToken>;
+
+export const CreateApiTokenBody = Type.Object({ name: Type.String({ minLength: 1, maxLength: 60 }) });
+
+export const BulkChapterItem = Type.Object({
+  title: Type.String({ minLength: 1, maxLength: 300 }),
+  contentText: Type.String({ minLength: 1, maxLength: 200000 }),
+  lockMode: Type.Optional(LockMode),
+});
+export const BulkChaptersBody = Type.Object({
+  chapters: Type.Array(BulkChapterItem, { minItems: 1, maxItems: 500 }),
+  publishState: PublishState,
+  /** true: bỏ qua chương trùng nội dung thay vì báo lỗi cả lô */
+  skipDuplicates: Type.Optional(Type.Boolean()),
+});
+export type BulkChaptersBody = Static<typeof BulkChaptersBody>;
+
+export const BulkChaptersResult = Type.Object({
+  created: Type.Integer(),
+  skipped: Type.Array(Type.Object({ index: Type.Integer(), title: Type.String(), duplicateOf: Type.Integer() })),
+  firstNumber: Type.Union([Type.Integer(), Type.Null()]),
+  lastNumber: Type.Union([Type.Integer(), Type.Null()]),
+});
+export type BulkChaptersResult = Static<typeof BulkChaptersResult>;
+
+export const ReorderChaptersBody = Type.Object({
+  /** Toàn bộ id chương của truyện theo thứ tự mới */
+  chapterIds: Type.Array(Type.String({ minLength: 1, maxLength: 64 }), { minItems: 1, maxItems: 5000, uniqueItems: true }),
+});
+export type ReorderChaptersBody = Static<typeof ReorderChaptersBody>;
+
+export const TocItem = Type.Object({ number: Type.Integer(), title: Type.String(), locked: Type.Boolean() });
+export const StoryToc = Type.Object({ storySlug: Type.String(), storyTitle: Type.String(), chapters: Type.Array(TocItem) });
+export type StoryToc = Static<typeof StoryToc>;
+
+export const TrackViewResult = Type.Object({ counted: Type.Boolean(), cooldownSeconds: Type.Integer() });
+export type TrackViewResult = Static<typeof TrackViewResult>;
+
+export const CloneStoryBody = Type.Object({
+  url: Type.String({ format: 'uri', maxLength: 2000 }),
+  maxChapters: Type.Optional(Type.Integer({ minimum: 1, maximum: 500 })),
+  /** Người clone xác nhận đã có quyền đăng lại nội dung */
+  confirmRights: Type.Literal(true),
+});
+export type CloneStoryBody = Static<typeof CloneStoryBody>;
+
+export const CloneJob = Type.Object({
+  jobId: Type.String(),
+  state: Type.String(),
+  progress: Type.Object({ done: Type.Integer(), total: Type.Integer() }),
+  storyId: Type.Union([Type.String(), Type.Null()]),
+  error: Type.Union([Type.String(), Type.Null()]),
+});
+export type CloneJob = Static<typeof CloneJob>;
+
+export const CloneAccepted = Type.Object({
+  status: Type.Union([Type.Literal('queued'), Type.Literal('already_cloned')]),
+  jobId: Type.Union([Type.String(), Type.Null()]),
+  storyId: Type.Union([Type.String(), Type.Null()]),
+});
+export type CloneAccepted = Static<typeof CloneAccepted>;

@@ -196,16 +196,21 @@ async function main(): Promise<void> {
     prisma.adSlot.deleteMany(),
   ]);
 
-  await prisma.user.upsert({
-    where: { email: 'admin@demo.local' },
-    update: {},
-    create: {
-      email: 'admin@demo.local',
-      displayName: 'Quản trị viên',
-      role: 'ADMIN',
-      passwordHash: await hash('admin12345'),
-    },
-  });
+  const DEMO_USERS = [
+    { email: 'admin@demo.local', displayName: 'Quản trị viên', role: 'ADMIN', password: 'admin12345' },
+    { email: 'editor@demo.local', displayName: 'Biên tập viên', role: 'EDITOR', password: 'editor12345' },
+    { email: 'tacgia@demo.local', displayName: 'Lam Phong', role: 'AUTHOR', password: 'tacgia12345' },
+    { email: 'docgia@demo.local', displayName: 'Độc giả', role: 'READER', password: 'docgia12345' },
+  ] as const;
+  const userIds: Record<string, string> = {};
+  for (const u of DEMO_USERS) {
+    const row = await prisma.user.upsert({
+      where: { email: u.email },
+      update: { role: u.role, displayName: u.displayName },
+      create: { email: u.email, displayName: u.displayName, role: u.role, passwordHash: await hash(u.password) },
+    });
+    userIds[u.role] = row.id;
+  }
 
   for (const slot of AD_SLOTS) await prisma.adSlot.create({ data: slot });
 
@@ -241,6 +246,7 @@ async function main(): Promise<void> {
         lastChapterAt,
         viewCount: BigInt(Math.floor(rnd() * 90_000) + 5_000),
         authorId: author.id,
+        ownerId: s.author === 'Lam Phong' ? (userIds.AUTHOR ?? null) : null,
         genres: { create: genreIds.map((genreId) => ({ genreId })) },
       },
     });

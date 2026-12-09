@@ -44,6 +44,16 @@ export function ChapterReader({ initial, slots }: { initial: ChapterView; slots:
     }
   }, [chapter.locked, chapter.storySlug, chapter.number]);
 
+  // Tính lượt xem sau 5 giây đọc thật (không tính bot/lướt qua). API tự chặn đếm trùng trong thời gian cooldown.
+  useEffect(() => {
+    if (chapter.locked) return;
+    const t = setTimeout(() => {
+      if (document.visibilityState !== 'visible') return;
+      void fetch(`/api/stories/${chapter.storySlug}/chapters/${chapter.number}/track-view`, { method: 'POST', credentials: 'same-origin', keepalive: true });
+    }, 5000);
+    return () => clearTimeout(t);
+  }, [chapter.locked, chapter.storySlug, chapter.number]);
+
   // Thanh công cụ ẩn khi cuộn xuống, hiện khi cuộn lên; lưu vị trí; tải trước chương sau ở 70%.
   useEffect(() => {
     let lastY = window.scrollY;
