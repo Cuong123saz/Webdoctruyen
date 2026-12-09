@@ -27,16 +27,22 @@ Website đọc truyện chữ có module quảng cáo độc lập và **mở kh
 
 ## Chạy local
 
-Yêu cầu: Node 22.19+, pnpm 10, PostgreSQL 16, Redis 7 (hoặc Docker).
+Yêu cầu: Node 22.19+ (Node 24 cũng được), pnpm 10, PostgreSQL 16, Redis 7 (hoặc Docker).
 
-```bash
-cp .env.example .env
-docker compose -f docker/docker-compose.dev.yml up -d   # hoặc dùng Postgres/Redis có sẵn
-pnpm install
-pnpm db:migrate        # tạo bảng
-pnpm db:seed           # 4 truyện demo, 6 slot quảng cáo, tài khoản admin
-pnpm dev               # API :4000, web :3000
+Chạy từng lệnh, dùng được cho cả Windows (cmd, PowerShell) lẫn macOS/Linux:
+
 ```
+pnpm env:init
+docker compose -f docker/docker-compose.dev.yml up -d
+pnpm install
+pnpm db:deploy
+pnpm db:seed
+pnpm dev
+```
+
+Các lệnh trên lần lượt: tạo `.env` từ `.env.example`, chạy Postgres và Redis bằng Docker (hoặc dùng bản có sẵn trên máy), cài package và sinh Prisma client, tạo bảng, nạp 4 truyện demo cùng 4 tài khoản, rồi chạy API ở cổng 4000 và web ở cổng 3000.
+
+Lưu ý cho Windows: đừng chép comment `# ...` vào cuối lệnh, vì cmd không coi đó là comment mà truyền thành tham số. Trước khi chạy `db:deploy`, kiểm tra Docker Desktop đang chạy bằng `docker ps`.
 
 Mở http://localhost:3000. Quản trị: http://localhost:3000/admin.
 
